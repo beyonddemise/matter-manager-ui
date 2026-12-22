@@ -17,6 +17,7 @@
 
 import { msg, str } from '@lit/localize'
 import { html, type TemplateResult } from 'lit'
+import { ifDefined } from 'lit/directives/if-defined.js'
 import { renderSignInPanel, type SignInActions, type SignInStep } from './sign-in-dialog.js'
 import type { Startup } from './startup.js'
 
@@ -36,10 +37,24 @@ export interface GateScreen {
   readonly retrying: boolean
   /** The website's links. */
   readonly siteLinks: TemplateResult
+  /** Reloads the page: the storage screen's way forward, since nothing in-page can reopen it. */
+  readonly onReload: () => void
 }
 
-/** The card every gate screen shares: the mark, a heading, the screen's own body. */
-function card(screen: GateScreen, kind: string, heading: string, body: TemplateResult) {
+/**
+ * The card every gate screen shares: the mark, a heading, the screen's own body.
+ *
+ * @param describedBy the id of the element in `body` that explains the screen, for a screen
+ *   whose heading alone does not say what to do. Focus lands on the heading, and the
+ *   description is what a screen reader reads along with it.
+ */
+function card(
+  screen: GateScreen,
+  kind: string,
+  heading: string,
+  body: TemplateResult,
+  describedBy?: string,
+) {
   return html`<main
     class="wa-stack wa-gap-l wa-align-items-center wa-justify-content-center app-gate"
     data-startup=${kind}
@@ -47,7 +62,14 @@ function card(screen: GateScreen, kind: string, heading: string, body: TemplateR
     <wa-card class="app-gate-card">
       <div class="wa-stack wa-gap-l">
         <img class="app-gate-mark" src=${screen.brandMark} alt="" />
-        <h1 class="wa-heading-l" data-gate-heading tabindex="-1">${heading}</h1>
+        <h1
+          class="wa-heading-l"
+          data-gate-heading
+          tabindex="-1"
+          aria-describedby=${ifDefined(describedBy)}
+        >
+          ${heading}
+        </h1>
         ${body}
       </div>
     </wa-card>
@@ -118,6 +140,29 @@ export function renderStartupScreen(
           </p>
           ${retry(screen)}
           <output role="status" data-gate-status>${screen.notice}</output>`,
+      )
+    case 'storage-blocked':
+      // Reload, not Try again: the hung open belongs to this document's IndexedDB connection,
+      // and only a new document gets a new one. The reason is both the heading's description
+      // and an alert: focus moves to the heading, and VoiceOver on Safari (the browser this
+      // screen is for) does not reliably announce an alert that arrives with its screen.
+      return card(
+        screen,
+        'storage-blocked',
+        msg('Storage unavailable'),
+        html`<wa-callout
+            id="storage-blocked-reason"
+            variant="danger"
+            role="alert"
+            data-storage-blocked
+          >
+            <wa-icon slot="icon" name="triangle-exclamation"></wa-icon>
+            ${msg("Matter Manager can't open its storage in this window. Private browsing in some Safari versions blocks it. Open the app in a normal window.")}
+          </wa-callout>
+          <wa-button data-storage-reload variant="brand" @click=${screen.onReload}>
+            ${msg('Reload')}
+          </wa-button>`,
+        'storage-blocked-reason',
       )
   }
 }

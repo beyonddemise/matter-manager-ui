@@ -231,6 +231,35 @@ export interface StartupGate {
 }
 
 /**
+ * How long startup waits for this device's own facts before saying storage cannot open (#480).
+ *
+ * Why a clock at all: where WebKit refuses the Blob that PouchDB writes to probe Blob support
+ * (Safari 17.2–17.3 Private Browsing, WebKit bug 268037), the IndexedDB transaction neither
+ * completes nor aborts. Nothing ever errors, so `orElse` never gets its fallback, and a bounded
+ * wait is the only signal there is. Ten seconds is far past a cold open on a slow phone.
+ */
+export const STORAGE_OPEN_TIMEOUT_MS = 10_000
+
+/** What `withinLimit` resolves to when the limit passes first. */
+const TIMED_OUT = Symbol('timed out')
+
+/**
+ * What `read` resolves to, or {@link TIMED_OUT} if `ms` pass first. The timer is cleared once
+ * `read` settles, so a fast read leaves nothing behind to fire later.
+ */
+async function withinLimit<T>(read: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), ms)
+  })
+  try {
+    return await Promise.race([read, limit])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * What `read` resolves to, or `fallback` if it fails. That includes a synchronous throw:
  * opening a PouchDB throws at once where IndexedDB is unusable, before any `.catch` attached
  * to its promise could see it.
@@ -350,6 +379,7 @@ export class AppShell extends LitElement implements ViewHost {
     takeUpdate: { attribute: false },
     projectStore: { attribute: false },
     signOutPushTimeoutMs: { attribute: false },
+    storageOpenTimeoutMs: { attribute: false },
     defaultProjectStorage: { attribute: false },
     createSynced: { attribute: false },
     routes: { attribute: false },
@@ -508,6 +538,11 @@ export class AppShell extends LitElement implements ViewHost {
   declare projectStore?: LocalProjectDependencies
   /** How long signing out waits for each push; injected by tests, the controller's default otherwise. */
   declare signOutPushTimeoutMs?: number
+  /**
+   * How long startup waits for this device's facts; injected by tests so they never wait the
+   * real {@link STORAGE_OPEN_TIMEOUT_MS}.
+   */
+  declare storageOpenTimeoutMs?: number
   /** Where the default project (#389) is remembered as given; injected by tests. */
   declare defaultProjectStorage?: () => Pick<Storage, 'getItem' | 'setItem'>
   /** The default project's synchronized creation; injected by tests. */
@@ -906,7 +941,8 @@ export class AppShell extends LitElement implements ViewHost {
   private readonly failedViews = new Set<string>()
 
   /**
-   * How the fallback's Reload reloads; injected by tests, `window.location.reload()` otherwise.
+   * How the fallback's and the storage screen's Reload reload; injected by tests,
+   * `window.location.reload()` otherwise.
    *
    * A seam for the reason {@link takeUpdate} is one: the real thing reloads the page it is
    * running in, and a test that called it would reload the test browser out of the middle of
@@ -1089,13 +1125,25 @@ export class AppShell extends LitElement implements ViewHost {
    * first answer is also the reachability check. For none or an expired one it presents no token
    * (`presentableTokenStore`), which is still the exchange that completes a Google or GitHub
    * return, and `GET /auth/methods` says whether the API is there.
+   *
+   * Facts that do not arrive within {@link STORAGE_OPEN_TIMEOUT_MS} show the storage screen
+   * instead (#480), and this boot ends there: facts arriving later are dropped, because the
+   * person has been told to leave this window and a page that then changed under them would
+   * contradict the message.
    */
   private async boot(): Promise<void> {
     const run = ++this.bootRun
-    const facts = await this.readStartupFacts()
+    const facts = await withinLimit(
+      this.readStartupFacts(),
+      this.storageOpenTimeoutMs ?? STORAGE_OPEN_TIMEOUT_MS,
+    )
     // A reconnect while the facts were read starts another boot: only the newest may install
     // its facts, its refresher and its probe, or a stale read would undo a confirmed session.
     if (!this.isConnected || run !== this.bootRun) return
+    if (facts === TIMED_OUT) {
+      this.startup = { kind: 'storage-blocked' }
+      return
+    }
     this.startupFacts = facts
     this.startupGeneration += 1
     this.startupSettled = false
@@ -1406,7 +1454,8 @@ export class AppShell extends LitElement implements ViewHost {
           void this.focusSignInStep('chooser')
         else if (now.kind === 'sign-in-once' || (now.kind === 'sign-in' && now.busy))
           void this.focusWhenReady('[data-gate-retry]')
-        else if (now.kind === 'sign-in') void this.focusWhenReady('[data-gate-heading]')
+        else if (now.kind === 'sign-in' || now.kind === 'storage-blocked')
+          void this.focusWhenReady('[data-gate-heading]')
       }
     }
     if (changed.get('upgrading') === true && !this.upgrading) {
@@ -2334,6 +2383,7 @@ export class AppShell extends LitElement implements ViewHost {
       onRetry: this.onRetryStartup,
       retrying: this.retryingStartup,
       siteLinks: this.renderSiteLinks(),
+      onReload: () => (this.reloadPage ?? (() => window.location.reload()))(),
     })
     if (screen !== undefined) return screen
 

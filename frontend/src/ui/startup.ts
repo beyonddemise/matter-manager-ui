@@ -163,6 +163,8 @@ export type Probe =
  * - `sign-in`: the sign-in screen, and nothing else. `busy` swaps the methods for a retry;
  *   `unavailable` swaps them for the reason, with no retry, since retrying cannot help.
  * - `sign-in-once`: offline, and nobody is known: "Sign in once while online to start".
+ * - `storage-blocked`: this device's own storage never answered within the shell's limit
+ *   (#480), so nothing can be decided. Final for the page: only a reload asks again.
  */
 export type Startup =
   | { readonly kind: 'deciding' }
@@ -174,6 +176,7 @@ export type Startup =
     }
   | { readonly kind: 'sign-in'; readonly busy: boolean; readonly unavailable?: number }
   | { readonly kind: 'sign-in-once' }
+  | { readonly kind: 'storage-blocked' }
 
 const OPEN: Startup = { kind: 'open', pending: false, prompt: false }
 

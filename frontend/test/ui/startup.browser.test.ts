@@ -66,6 +66,10 @@ interface Mount {
   probeHeld?: Promise<unknown>
   /** One answer per read of the stored token, in order; past the last, `token`. */
   tokenReads?: (() => Promise<string | undefined>)[]
+  /** How long startup waits for this device's facts; the shell's own limit otherwise. */
+  storageOpenTimeoutMs?: number
+  /** The storage screen's Reload; a no-op otherwise, so no test reloads the test browser. */
+  reloadPage?: () => void
 }
 
 /** `value`, in a later task. */
@@ -113,6 +117,8 @@ async function mount(options: Mount) {
       .followLocale=${async () => undefined}
       .listProjects=${async () => []}
       .projectStore=${store}
+      .storageOpenTimeoutMs=${options.storageOpenTimeoutMs}
+      .reloadPage=${options.reloadPage ?? (() => {})}
     ></app-shell>
   `)) as HTMLElement & { updateComplete: Promise<unknown> }
   await element.updateComplete
@@ -465,6 +471,94 @@ describe('a browser whose storage cannot open', () => {
     const store = { ...isolatedProjectStore(), cache: unusable, database: unusable }
     const { element } = await mount({ store, probe: { kind: 'unreachable' }, online: false })
     await waitFor(element, 'sign-in-once')
+  })
+})
+
+describe('a browser whose storage never answers (#480)', () => {
+  // WebKit bug 268037: where a private window refuses PouchDB's Blob probe, the IndexedDB
+  // transaction neither completes nor fails, so the read below is the shape of that hang.
+  const never = () => new Promise<undefined>(() => {})
+  const MESSAGE =
+    "Matter Manager can't open its storage in this window. Private browsing in some Safari versions blocks it. Open the app in a normal window."
+  /** Real time passing, for a timer that must (or must not) have fired by now. */
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  it('says why and offers a reload once the limit passes, instead of a blank page', async () => {
+    const { element, probes } = await mount({ tokenReads: [never], storageOpenTimeoutMs: 50 })
+    await waitFor(element, 'storage-blocked')
+
+    const said = element.querySelector('[data-storage-blocked]')
+    expect(said?.getAttribute('role')).toBe('alert')
+    expect(said?.textContent?.replace(/\s+/g, ' ').trim()).toBe(MESSAGE)
+    expect(element.querySelector('[data-storage-reload]')?.textContent?.trim()).toBe('Reload')
+    expect(element.querySelector('wa-page')).toBeNull()
+    // Nothing behind the screen starts: without its facts, startup cannot ask the right question.
+    expect(probes).not.toHaveBeenCalled()
+  })
+
+  it('moves focus to the heading, which carries the reason with it', async () => {
+    // `role="alert"` alone is least dependable in VoiceOver on Safari, the very browser this
+    // screen is for. Focus lands on the heading, so the heading must bring the reason along:
+    // otherwise a screen reader says "Storage unavailable" and stops there.
+    const { element } = await mount({ tokenReads: [never], storageOpenTimeoutMs: 50 })
+    await waitFor(element, 'storage-blocked')
+    const heading = element.querySelector<HTMLElement>('[data-gate-heading]')
+    await waitUntil(() => document.activeElement === heading, 'focus never reached the heading')
+
+    const describedBy = heading?.getAttribute('aria-describedby') ?? ''
+    expect(describedBy).not.toBe('')
+    const reason = describedBy
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ')
+    expect(reason.replace(/\s+/g, ' ').trim()).toBe(MESSAGE)
+  })
+
+  it('starts as usual when the facts arrive within the limit, and the limit never fires', async () => {
+    const { element } = await mount({
+      outcome: { kind: 'signed-out' },
+      storageOpenTimeoutMs: 200,
+    })
+    await waitFor(element, 'sign-in')
+    await pause(300)
+
+    expect(screen(element)).toBe('sign-in')
+    expect(element.querySelector('[data-storage-blocked]')).toBeNull()
+  })
+
+  it('reloads the page from Reload', async () => {
+    const reloadPage = vi.fn()
+    const { element } = await mount({
+      tokenReads: [never],
+      storageOpenTimeoutMs: 50,
+      reloadPage,
+    })
+    await waitFor(element, 'storage-blocked')
+
+    element.querySelector<HTMLElement>('[data-storage-reload]')?.click()
+    expect(reloadPage).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the message when storage opens after it showed', async () => {
+    let release = () => {}
+    const late = new Promise<string | undefined>((resolve) => {
+      release = () => resolve(refreshToken(true))
+    })
+    const { element, probes } = await mount({
+      tokenReads: [() => late],
+      outcome: { kind: 'refreshed', expiresIn: 300 },
+      storageOpenTimeoutMs: 50,
+    })
+    await waitFor(element, 'storage-blocked')
+
+    release()
+    await pause(100)
+    await element.updateComplete
+
+    expect(screen(element)).toBe('storage-blocked')
+    expect(element.querySelector('wa-page')).toBeNull()
+    expect(element.querySelector('[data-sign-out]')).toBeNull()
+    expect(probes).not.toHaveBeenCalled()
   })
 })
 
