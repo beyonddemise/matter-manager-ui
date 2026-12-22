@@ -98,10 +98,10 @@ A downgrade never costs anyone a pairing code they didn't choose to give up (pro
 Priority order: the data-loss fix first.
 
 - [x] beyonddemise/matter-manager#398 Home → Free: Keep on this device, read-only download and export (**first: data loss**)
-- [ ] beyonddemise/matter-manager-backend#98 Pending plan change from Stripe, on `/profile` (with the Portal set to schedule downgrades at period end)
-- [ ] beyonddemise/matter-manager-backend#99 Pre-choice `keepOnDowngrade`; mails for a scheduled change and for archiving
-- [ ] beyonddemise/matter-manager#397 "Plan change ahead" notice and choose-which-stay-writable (needs backend #98, #99)
-- [ ] beyonddemise/matter-manager-backend#100 New transfer offers require Pro; pending offers stay acceptable
-- [ ] beyonddemise/matter-manager#399 Pro → Home: client names read-only; grace tags in the Home layout
-- [ ] beyonddemise/matter-manager#396 ADR for downgrades; fix the ADR 0020 and SECURITY-MODEL text
-- [ ] beyonddemise/matter-manager-backend#101 Member limit for new invites (lower priority)
+- [x] beyonddemise/matter-manager-backend#98 Pending plan change from Stripe, on `/profile` (with the Portal set to schedule downgrades at period end)
+- [x] beyonddemise/matter-manager-backend#99 Pre-choice `keepOnDowngrade`; mails for a scheduled change and for archiving
+- [x] beyonddemise/matter-manager#397 "Plan change ahead" notice and choose-which-stay-writable (needs backend #98, #99)
+- [x] beyonddemise/matter-manager-backend#100 New transfer offers require Pro; pending offers stay acceptable
+- [x] beyonddemise/matter-manager#399 Pro → Home: client names read-only; grace tags in the Home layout
+- [x] beyonddemise/matter-manager#396 ADR for downgrades; fix the ADR 0020 and SECURITY-MODEL text
+- [x] beyonddemise/matter-manager-backend#101 Member limit for new invites (lower priority)
