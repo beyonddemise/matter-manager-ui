@@ -2339,12 +2339,28 @@ export class AppShell extends LitElement implements ViewHost {
     else this.announcement = leftWaitlistText()
   }
 
+  /** How many profile rereads have started: each takes the next number. See {@link rereadProfile}. */
+  private profileReadsStarted = 0
+  /** The number of the reread whose answer the cache now holds; 0 before any. */
+  private profileWrittenBy = 0
+  /** The profile writes, chained so no two overlap. See {@link rereadProfile}. */
+  private profileWrites: Promise<void> = Promise.resolve()
+
   /**
    * Fetches the profile again and caches it, then re-reads the facts, as startup does
    * (`resolveProfileLocale`). Never throws: offline, or with the cache refusing, the problem the
    * dialog already shows stands, and nothing from the profile goes into a log.
+   *
+   * Why the numbering and the chain (#500): two rereads can overlap, because opening the account
+   * page rereads and so does a change the server refuses. Side by side, the older answer could
+   * be written after the newer one, or the two writes could conflict over the cached profile's
+   * `_rev` and the newer one be the write lost: "Press Keep first" beside no Keep. So each
+   * reread is numbered when it starts, the writes take turns, and a write whose answer is older
+   * than the one already cached is dropped. The fetches themselves still run side by side: the
+   * profile fetch has no timeout, and a stalled one must not hold a later reread behind it.
    */
   private async rereadProfile(): Promise<void> {
+    const asked = ++this.profileReadsStarted
     // Dropped if the account signed out meanwhile, or if a later change landed: its answer is
     // newer than this read's, and writing this one over it would undo it.
     const generation = this.projects.generation
@@ -2353,10 +2369,19 @@ export class AppShell extends LitElement implements ViewHost {
     try {
       const fresh = await (this.readProfile ?? (() => profile().read()))()
       if (fresh === undefined || overtaken()) return
-      await (this.projectStore ?? localProjectDefaults)
-        .cache()
-        .writeProfile(cachedProfileOf(fresh, new Date().toISOString()))
-      await this.projects.refresh(false)
+      const write = this.profileWrites.then(async () => {
+        if (asked < this.profileWrittenBy || overtaken()) return
+        await (this.projectStore ?? localProjectDefaults)
+          .cache()
+          .writeProfile(cachedProfileOf(fresh, new Date().toISOString()))
+        // Only once written: a newer answer that failed to land must not drop an older one
+        // that is still fresher than what the cache holds.
+        this.profileWrittenBy = asked
+        await this.projects.refresh(false)
+      })
+      // The chain carries on past a failed write; this reread still reports nothing.
+      this.profileWrites = write.catch(() => {})
+      await write
     } catch {
       // The cached plan stays; the next startup or profile refresh corrects it.
     }

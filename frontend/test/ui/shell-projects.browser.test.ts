@@ -4189,6 +4189,97 @@ describe('plan changes (#433)', () => {
     )
   })
 
+  it('keeps the newer profile when an older reread answers after it (#500)', async () => {
+    // Opening the account page rereads the profile; a refused change rereads it again. Here the
+    // page's read is held back until the change's read has landed, the order in which a slow
+    // first answer used to overwrite (or conflict with) the newer one, losing Keep.
+    window.location.hash = '#/account'
+    let scheduled = false
+    let releaseFirst = () => {}
+    const first = new Promise<void>((resolve) => {
+      releaseFirst = resolve
+    })
+    let calls = 0
+    const readProfile = vi.fn(async () => {
+      calls += 1
+      const answer = serverProfile({
+        plan: 'pro',
+        billing: ACTIVE,
+        account: scheduled ? DOWNGRADING : RENEWING_PRO,
+      })
+      if (calls === 1) await first
+      return answer
+    })
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'pro', billing: ACTIVE, account: RENEWING_PRO }),
+      billing: selling({
+        change: vi.fn(async () => {
+          scheduled = true
+          return { kind: 'change-pending' } as const
+        }),
+      }),
+      readProfile,
+    })
+    await waitUntil(() => calls === 1, 'the account page never reread the profile')
+    await waitUntil(
+      () => account(element)?.querySelector('[data-change="home"]') !== null,
+      'no Change to Home',
+    )
+    ;(element.querySelector('account-view [data-change="home"]') as HTMLElement).click()
+    await waitUntil(
+      () => account(element)?.querySelector('[data-billing-problem]') !== null,
+      'the refusal never showed',
+    )
+
+    releaseFirst()
+    await waitUntil(
+      () => account(element)?.querySelector('[data-keep-plan]') !== null,
+      'Keep never appeared',
+    )
+    // And it stays: nothing older lands after it.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(account(element)?.querySelector('[data-keep-plan]')).not.toBeNull()
+    expect(readProfile).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not hold a reread behind an earlier one that never answers (#500)', async () => {
+    // The profile fetch has no timeout of its own, so a stalled request (a captive portal, a
+    // dead connection) can hang for minutes. A later reread must not wait behind it.
+    window.location.hash = '#/account'
+    let scheduled = false
+    let calls = 0
+    const readProfile = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) return new Promise<never>(() => {})
+      return serverProfile({
+        plan: 'pro',
+        billing: ACTIVE,
+        account: scheduled ? DOWNGRADING : RENEWING_PRO,
+      })
+    })
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'pro', billing: ACTIVE, account: RENEWING_PRO }),
+      billing: selling({
+        change: vi.fn(async () => {
+          scheduled = true
+          return { kind: 'change-pending' } as const
+        }),
+      }),
+      readProfile,
+    })
+    await waitUntil(() => calls === 1, 'the account page never reread the profile')
+    await waitUntil(
+      () => account(element)?.querySelector('[data-change="home"]') !== null,
+      'no Change to Home',
+    )
+    ;(element.querySelector('account-view [data-change="home"]') as HTMLElement).click()
+
+    await waitUntil(
+      () => account(element)?.querySelector('[data-keep-plan]') !== null,
+      'Keep never appeared',
+    )
+  })
+
   it('reads the return from a Portal change, cleans the URL, and rereads the profile', async () => {
     window.location.hash = '#/account?change=success'
     const readProfile = vi.fn(async () =>
