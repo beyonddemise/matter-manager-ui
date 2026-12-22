@@ -496,6 +496,24 @@ describe('a browser whose storage never answers (#480)', () => {
     expect(probes).not.toHaveBeenCalled()
   })
 
+  it('moves focus to the heading, which carries the reason with it', async () => {
+    // `role="alert"` alone is least dependable in VoiceOver on Safari, the very browser this
+    // screen is for. Focus lands on the heading, so the heading must bring the reason along:
+    // otherwise a screen reader says "Storage unavailable" and stops there.
+    const { element } = await mount({ tokenReads: [never], storageOpenTimeoutMs: 50 })
+    await waitFor(element, 'storage-blocked')
+    const heading = element.querySelector<HTMLElement>('[data-gate-heading]')
+    await waitUntil(() => document.activeElement === heading, 'focus never reached the heading')
+
+    const describedBy = heading?.getAttribute('aria-describedby') ?? ''
+    expect(describedBy).not.toBe('')
+    const reason = describedBy
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' ')
+    expect(reason.replace(/\s+/g, ' ').trim()).toBe(MESSAGE)
+  })
+
   it('starts as usual when the facts arrive within the limit, and the limit never fires', async () => {
     const { element } = await mount({
       outcome: { kind: 'signed-out' },

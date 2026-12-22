@@ -590,7 +590,7 @@
 'sd6d92c9fbb60c94d': str`Keine Geräte in „${0}“.`,
 'sd74a2c3653631172': `Das Projekt konnte nicht vollständig heruntergeladen werden. Bitte versuchen Sie es erneut.`,
 'sd767084454d25f2d': `Anmeldecode`,
-'sd77236b389627346': `Matter Manager kann seinen Speicher in diesem Fenster nicht öffnen. Der private Modus mancher Safari-Versionen verhindert das. Öffnen Sie die App in einem normalen Fenster.`,
+'sd77236b389627346': `Matter Manager kann seinen Speicher in diesem Fenster nicht öffnen. Das private Surfen mancher Safari-Versionen verhindert das. Öffnen Sie die App in einem normalen Fenster.`,
 'sd80496e9c65f1366': `Anmerkungen`,
 'sd84aec195e5740b3': `Die Zeichnung deklariert mehr als 200 XML-Namensräume. Exportieren Sie sie erneut als einfaches SVG und versuchen Sie es noch einmal.`,
 'sd8f43d5eac0189d2': str`${0} abonnieren`,

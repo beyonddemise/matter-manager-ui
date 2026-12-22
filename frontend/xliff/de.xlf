@@ -2818,7 +2818,7 @@
 </trans-unit>
 <trans-unit id="sd77236b389627346">
   <source>Matter Manager can't open its storage in this window. Private browsing in some Safari versions blocks it. Open the app in a normal window.</source>
-  <target>Matter Manager kann seinen Speicher in diesem Fenster nicht öffnen. Der private Modus mancher Safari-Versionen verhindert das. Öffnen Sie die App in einem normalen Fenster.</target>
+  <target>Matter Manager kann seinen Speicher in diesem Fenster nicht öffnen. Das private Surfen mancher Safari-Versionen verhindert das. Öffnen Sie die App in einem normalen Fenster.</target>
 </trans-unit>
 </body>
 </file>
