@@ -39,8 +39,7 @@ import {
 import {
   type Billing,
   type BillingReturn,
-  changeReturnText,
-  checkoutReturnText,
+  billingReturnText,
   grantsPlan,
   type PendingChange,
   type SessionOutcome,
@@ -337,10 +336,16 @@ function paymentProblem(billing: Billing, stated: boolean): TemplateResult | typ
  * is a callout, because the page may not show the change for a moment and the reader should not
  * think it lost; leaving without confirming is a quiet line, because nothing happened.
  */
-function returnNote({ flow, how }: BillingReturn): TemplateResult {
-  const text = flow === 'checkout' ? checkoutReturnText(how) : changeReturnText(how)
+function returnNote(back: BillingReturn): TemplateResult {
+  const { flow, how } = back
+  const text = billingReturnText(back)
   // One attribute per flow, so a test and the e2e suite tell the two notes apart.
   const checkout = flow === 'checkout'
+  if (how === 'unconfirmed')
+    return html`<wa-callout variant="warning" data-checkout-return>
+      <wa-icon slot="icon" name="triangle-exclamation"></wa-icon>
+      ${text}
+    </wa-callout>`
   return how === 'success'
     ? html`<wa-callout
         variant="success"

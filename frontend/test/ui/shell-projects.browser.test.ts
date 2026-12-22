@@ -3981,6 +3981,35 @@ describe('billing through Stripe (#263, phase 2)', () => {
     )
   })
 
+  // #492: a webhook that is late, or never arrives (a live endpoint set up wrong), left the
+  // reader on Free under a thank-you note with nothing to do next.
+  it('says what to do when the rereads end with nothing that can charge', async () => {
+    window.location.hash = '#/account?checkout=success'
+    const readProfile = vi.fn(async () => serverProfile({ plan: 'free' }))
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'free', projectLimit: 1 }),
+      billing: selling(),
+      readProfile,
+    })
+    await waitUntil(
+      () =>
+        text(account(element)?.querySelector('[data-checkout-return]') ?? null).startsWith(
+          'Your payment is not showing here yet.',
+        ),
+      'the note never moved on from the thank-you',
+    )
+    // The startup and page reads come on top of the three after the return.
+    expect(readProfile.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(account(element)?.querySelector('[data-checkout-return]')?.tagName).toBe('WA-CALLOUT')
+    await waitUntil(
+      () =>
+        text(element.querySelector('[data-status-announcement]')).startsWith(
+          'Your payment is not showing here yet.',
+        ),
+      'the follow-up was never announced',
+    )
+  })
+
   it('says a cancelled Checkout charged nothing, and forgets it on leaving the page', async () => {
     window.location.hash = '#/account?checkout=cancel'
     const { element } = await mount({ cachedProfile: profile(), billing: selling() })

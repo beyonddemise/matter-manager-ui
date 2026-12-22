@@ -288,9 +288,13 @@ describe('the return from a Stripe page (#433)', () => {
     expect(billingReturnOf(new URLSearchParams(query))).toEqual(expected)
   })
 
-  it.each(['', 'change=maybe', 'checkout=', 'tab=1'])('reads nothing from "%s"', (query) => {
-    expect(billingReturnOf(new URLSearchParams(query))).toBeUndefined()
-  })
+  // `unconfirmed` is the shell's own verdict after the rereads (#492): a URL cannot claim it.
+  it.each(['', 'change=maybe', 'checkout=', 'tab=1', 'checkout=unconfirmed'])(
+    'reads nothing from "%s"',
+    (query) => {
+      expect(billingReturnOf(new URLSearchParams(query))).toBeUndefined()
+    },
+  )
 })
 
 describe('the subscription on the profile', () => {

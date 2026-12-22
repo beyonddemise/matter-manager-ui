@@ -13,9 +13,8 @@ import {
   type BillingApi,
   type BillingReturn,
   billingReturnOf,
+  billingReturnText,
   canCharge,
-  changeReturnText,
-  checkoutReturnText,
   resolveBillingOffer,
   type SessionOutcome,
   type UndoOutcome,
@@ -738,13 +737,20 @@ export class AppShell extends LitElement implements ViewHost {
     // Said in the live region too, after the render that puts the region on the page: the note
     // arrives with the page, and content a live region already holds when it appears is not
     // announced (WCAG 4.1.3).
-    const said =
-      back.flow === 'checkout' ? checkoutReturnText(back.how) : changeReturnText(back.how)
+    this.announceBillingReturn(back)
+    if (back.how === 'success') this.billingFollowOwed = back.flow
+    if (this.session === 'signed-in') this.followBillingReturn()
+  }
+
+  /**
+   * Says a return note in the live region, after the render that puts the note on the page:
+   * content a live region already holds when it appears is not announced (WCAG 4.1.3).
+   */
+  private announceBillingReturn(back: BillingReturn): void {
+    const said = billingReturnText(back)
     void this.updateComplete.then(() => {
       this.announcement = said
     })
-    if (back.how === 'success') this.billingFollowOwed = back.flow
-    if (this.session === 'signed-in') this.followBillingReturn()
   }
 
   /** A successful return's profile rereads are owed, waiting for the session: from which flow. */
@@ -756,10 +762,12 @@ export class AppShell extends LitElement implements ViewHost {
    * has reached the backend, and the startup read then hears the old plan. The waits grow, so a
    * webhook that is late costs a few requests, not a loop.
    *
-   * After Checkout the rereads stop at the first subscription that can charge. After a plan
-   * change they run the whole schedule: the page cannot tell the new state from the old by any
-   * one field (an upgrade changes the plan, a downgrade only schedules a change), and the
-   * schedule is three requests.
+   * After Checkout the rereads stop at the first subscription that can charge. If none ever
+   * can, the webhook is late or never came (#492): the thank-you becomes the `unconfirmed` note,
+   * which says to reload later and how to reach us. After a plan change they run the whole
+   * schedule: the page cannot tell the new state from the old by any one field (an upgrade
+   * changes the plan, a downgrade only schedules a change), and the schedule is three requests,
+   * so a change has no `unconfirmed` note.
    */
   private followBillingReturn(): void {
     const flow = this.billingFollowOwed
@@ -775,6 +783,13 @@ export class AppShell extends LitElement implements ViewHost {
         // old `canceled`) is what the webhook has not replaced yet, so the rereads go on.
         if (flow === 'checkout' && canCharge(this.projects.facts?.billing)) return
       }
+      // Only while the thank-you is still the note: a reader who left the page, or came back from
+      // Stripe again meanwhile, is past it.
+      const shown = this.billingReturn
+      if (flow !== 'checkout' || shown?.flow !== 'checkout' || shown.how !== 'success') return
+      const unconfirmed: BillingReturn = { flow: 'checkout', how: 'unconfirmed' }
+      this.billingReturn = unconfirmed
+      this.announceBillingReturn(unconfirmed)
     })()
   }
 

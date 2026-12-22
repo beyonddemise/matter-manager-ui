@@ -154,12 +154,19 @@ export function grantsPlan(billing: Billing): boolean {
  * which is how a screen reader hears it — the note itself arrives with the page. One `msg()`
  * for both. Not a promise of the plan: Stripe's webhook grants it.
  */
-export function checkoutReturnText(how: 'success' | 'cancel'): string {
-  return how === 'success'
-    ? msg(
+export function checkoutReturnText(how: BillingReturn['how']): string {
+  switch (how) {
+    case 'success':
+      return msg(
         'Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a minute.',
       )
-    : msg('Checkout was cancelled. Nothing was charged.')
+    case 'unconfirmed':
+      return msg(
+        'Your payment is not showing here yet. Reload this page in a few minutes. If your plan still has not changed, write to hello@matter-manager.io with the receipt you were emailed. Nothing is lost.',
+      )
+    case 'cancel':
+      return msg('Checkout was cancelled. Nothing was charged.')
+  }
 }
 
 /**
@@ -175,11 +182,26 @@ export function changeReturnText(how: 'success' | 'cancel'): string {
     : msg('Your plan was not changed.')
 }
 
+/**
+ * The words for a return, whichever flow it was: the note on the account page and the shell's
+ * live region both read them here. A plan change has no `unconfirmed` note (see
+ * `followBillingReturn`), so it can only thank or say nothing changed.
+ */
+export function billingReturnText({ flow, how }: BillingReturn): string {
+  if (flow === 'checkout') return checkoutReturnText(how)
+  return changeReturnText(how === 'cancel' ? 'cancel' : 'success')
+}
+
 /** Which Stripe page the browser came back from, and how it left it. */
 export interface BillingReturn {
   /** `checkout` from Checkout (subscribing), `change` from a Portal plan-change flow. */
   readonly flow: 'checkout' | 'change'
-  readonly how: 'success' | 'cancel'
+  /**
+   * How the reader left Stripe's page, from the URL. `unconfirmed` never comes from the URL: the
+   * shell sets it on a Checkout `success` whose rereads all ended with nothing that can charge
+   * (#492), so the note stops thanking and says what to do.
+   */
+  readonly how: 'success' | 'cancel' | 'unconfirmed'
 }
 
 /**
