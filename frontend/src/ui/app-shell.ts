@@ -2371,10 +2371,12 @@ export class AppShell extends LitElement implements ViewHost {
       if (fresh === undefined || overtaken()) return
       const write = this.profileWrites.then(async () => {
         if (asked < this.profileWrittenBy || overtaken()) return
-        this.profileWrittenBy = asked
         await (this.projectStore ?? localProjectDefaults)
           .cache()
           .writeProfile(cachedProfileOf(fresh, new Date().toISOString()))
+        // Only once written: a newer answer that failed to land must not drop an older one
+        // that is still fresher than what the cache holds.
+        this.profileWrittenBy = asked
         await this.projects.refresh(false)
       })
       // The chain carries on past a failed write; this reread still reports nothing.
