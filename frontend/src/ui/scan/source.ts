@@ -90,7 +90,12 @@ export function cameraSource(
         // `{ exact: 'environment' }`: exact makes this a required constraint, which a laptop
         // with only a front camera cannot satisfy, and it would reject with
         // OverconstrainedError on a machine that can perfectly well scan.
-        video: { facingMode: 'environment' },
+        //
+        // Full HD, because asked for no size, Chrome delivers 640×480, and a 16 mm code on a
+        // label-printer label needs about 8–10 camera px/mm to decode (#469, #488). As
+        // `ideal`, for the same reason as above: a camera that cannot do 1920×1080 opens at
+        // its nearest mode instead of refusing.
+        video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       })
     },

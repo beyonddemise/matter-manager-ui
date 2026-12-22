@@ -8,6 +8,13 @@ const WEST_OF_UTC = 'America/Los_Angeles'
 const WEST_OF_UTC_TESTS = 'test/ui/**/*.west.browser.test.ts'
 
 /**
+ * Browser tests that open a camera for real (#488). Chromium's fake capture device stands in for
+ * one, and its permission prompt is answered yes: CI has no camera, and a laptop's real webcam
+ * would make the result depend on the machine.
+ */
+const CAMERA_TESTS = 'test/ui/**/*.camera.browser.test.ts'
+
+/**
  * Run first in every browser test file: gives the file IndexedDB of its own, so what one file
  * writes is invisible to the next (#372). The file says why it is a PouchDB prefix.
  */
@@ -29,7 +36,9 @@ const ISOLATE_DATABASES = './test/ui/support/isolate-databases.ts'
  * becomes possible, and the promise that the domain layer is testable anywhere erodes without
  * anything failing. `tsconfig.domain.json` makes the same statement to the compiler.
  *
- * The fifth, `ui-west`, is `ui` again with its pages west of UTC (#354).
+ * The fifth, `ui-west`, is `ui` again with its pages west of UTC (#354). The sixth, `ui-camera`,
+ * is `ui` again with a fake camera (#488): a project of its own, so no other test finds a camera
+ * it did not ask for.
  */
 export default defineConfig({
   test: {
@@ -68,7 +77,7 @@ export default defineConfig({
           name: 'ui',
           setupFiles: [ISOLATE_DATABASES],
           include: ['test/ui/**/*.browser.test.ts'],
-          exclude: [WEST_OF_UTC_TESTS],
+          exclude: [WEST_OF_UTC_TESTS, CAMERA_TESTS],
           browser: {
             enabled: true,
             // Vitest 4.1's browser.provider takes a factory, not a provider-name string; the
@@ -98,6 +107,24 @@ export default defineConfig({
           browser: {
             enabled: true,
             provider: playwright({ contextOptions: { timezoneId: WEST_OF_UTC, locale: 'en-US' } }),
+            headless: true,
+            instances: [{ browser: 'chromium' }],
+          },
+        },
+      },
+      {
+        resolve: { conditions: ['module', 'browser', 'production'] },
+        test: {
+          name: 'ui-camera',
+          setupFiles: [ISOLATE_DATABASES],
+          include: [CAMERA_TESTS],
+          browser: {
+            enabled: true,
+            provider: playwright({
+              launchOptions: {
+                args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+              },
+            }),
             headless: true,
             instances: [{ browser: 'chromium' }],
           },
