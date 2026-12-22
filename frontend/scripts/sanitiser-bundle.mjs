@@ -9,10 +9,15 @@
  *
  * Built with the application's own bundler and its pinned DOMPurify, never reimplemented, so
  * both measure the code that ships.
+ *
+ * Every build also checks its module graph against `svg-defence-inputs.mjs` (#486). CI skips
+ * the SVG defences on a pull request that touches none of those inputs, so a module the bundle
+ * pulls in from outside the list could change without the probe ever running.
  */
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
+import { uncoveredModules } from './svg-defence-inputs.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -57,5 +62,11 @@ async function buildScript(entry, name) {
   const output = (Array.isArray(result) ? result[0] : result).output
   const chunk = output.find((file) => file.type === 'chunk')
   if (chunk === undefined) throw new Error(`Building ${entry} produced no script`)
+  const missing = uncoveredModules(Object.keys(chunk.modules))
+  if (missing.length > 0)
+    throw new Error(
+      `${entry} bundles ${missing.join(', ')}, which scripts/svg-defence-inputs.mjs does not ` +
+        'list. Add each to SVG_DEFENCE_INPUTS, or CI will skip the SVG defences when it changes.',
+    )
   return chunk.code
 }

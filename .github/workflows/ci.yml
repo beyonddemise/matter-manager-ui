@@ -108,7 +108,7 @@ jobs:
 
       # Once per Playwright, from the directory that owns it. When the two versions agree the
       # second command is a no-op; when they do not, each gets the build it will actually try
-      # to launch. The frontend also gets WebKit, for the SVG probe; e2e runs on Chromium only.
+      # to launch. The frontend also gets WebKit, for the runtime probe; e2e runs on Chromium only.
       - name: Install Playwright Chromium and WebKit (frontend)
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium webkit
@@ -265,54 +265,9 @@ jobs:
         working-directory: frontend
 
       # The same in WebKit, the engine of iOS Safari, where the application is used in the field
-      # (#458). WebKit is already installed for the SVG probe below.
+      # (#458). The reason this job installs WebKit at all.
       - name: The running site makes no cross-origin request in WebKit too
         run: npm run probe:runtime -- --browser=webkit
-        working-directory: frontend
-
-      # #143 renders plans as inline SVG, which only two things keep inert: `script-src` without
-      # 'unsafe-inline', and the plan sanitiser. This renders a hostile SVG five ways, under the
-      # deployed policy and under none, and fails unless each holds without the other: nothing
-      # runs or leaves the origin under the policy, and the sanitised plan renders with nothing
-      # run and nothing fetched with no policy at all. It needs no build: it bundles
-      # src/ui/layouts/sanitise.ts itself and serves its own pages.
-      - name: A hostile SVG is inert under the policy, and after the sanitiser without one
-        run: npm run probe:svg
-        working-directory: frontend
-
-      # The probe's own self-test: with the sanitiser bypassed, the sanitised row must show the
-      # attacks. It passes only when the probe *detects* the bypass, rather than inverting a
-      # failing exit code - an inverted exit would also pass on a crash before anything ran.
-      - name: The SVG probe notices when the sanitiser is bypassed
-        run: node scripts/probe-svg-rendering.mjs --bypass-sanitiser
-        working-directory: frontend
-
-      # The same two in WebKit. iOS Safari is where plans are drawn in the field, and its engine
-      # is not Chromium's: a sanitiser that holds in one is not proven in the other (#375, #409).
-      # The probe lists the four vectors WebKit refuses even unsanitised, and fails if WebKit
-      # ever shows one of them.
-      - name: A hostile SVG is inert in WebKit too
-        run: npm run probe:svg -- --browser=webkit
-        working-directory: frontend
-
-      - name: The SVG probe notices the bypassed sanitiser in WebKit too
-        run: node scripts/probe-svg-rendering.mjs --browser=webkit --bypass-sanitiser
-        working-directory: frontend
-
-      # Every sanitiser case in WebKit as well (vitest.webkit.config.ts): the probe renders one
-      # hostile plan, these are the 65 cases, and two of them showed WebKit differing from
-      # Chromium only when someone ran them there by hand. WebKit is already installed above.
-      - name: The sanitiser's tests in WebKit
-        run: npm run test:webkit
-        working-directory: frontend
-
-      # An engine the probe does not know must fail, not quietly fall back to Chromium.
-      - name: The SVG probe refuses an unknown browser
-        run: |
-          if node scripts/probe-svg-rendering.mjs --browser=netscape; then
-            echo "probe:svg accepted --browser=netscape" >&2
-            exit 1
-          fi
         working-directory: frontend
 
       # The job `e2e/README.md` promised in M2 and #57 finally added. It drives the *built*
@@ -334,6 +289,119 @@ jobs:
           name: coverage
           path: frontend/coverage/
           retention-days: 7
+
+  # Whether this change can affect the SVG defences below (#486). They take about four minutes
+  # and change their verdict only when one of the files `frontend/scripts/svg-defence-inputs.mjs`
+  # lists changes, so a pull request touching none of those skips them. A push to `main` and a
+  # manual run always get them. The list stays complete because the bundler fails any probe
+  # bundle that reaches a module the list does not name.
+  scope:
+    name: What the change touches
+    runs-on: ubuntu-latest
+    outputs:
+      svg: ${{ github.event_name != 'pull_request' || steps.svg.outputs.run == 'true' }}
+    steps:
+      # Depth 2, because a pull request is checked out as GitHub's merge commit: its first parent
+      # is the base as it stands now, so HEAD^1..HEAD is exactly what the pull request changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # Plain Node built-ins, so the runner's own Node is enough. When the diff cannot be
+      # computed, the script answers "run".
+      - name: Does it touch the SVG defences' inputs?
+        id: svg
+        if: github.event_name == 'pull_request'
+        run: node frontend/scripts/svg-defence-inputs.mjs
+
+  # #143 renders plans as inline SVG, which only two things keep inert: `script-src` without
+  # 'unsafe-inline', and the plan sanitiser. Each engine runs as its own leg, in parallel with
+  # `Frontend` rather than after it: iOS Safari is where plans are drawn in the field, and its
+  # engine is not Chromium's, so a sanitiser that holds in one is not proven in the other
+  # (#375, #409).
+  svg:
+    name: SVG defences (${{ matrix.browser }})
+    needs: scope
+    if: needs.scope.outputs.svg == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # As in `Frontend`: --ignore-scripts keeps every postinstall away from the token, which is
+      # needed only to fetch Web Awesome Pro.
+      - name: Install the frontend (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+        env:
+          WEBAWESOME_NPM_TOKEN: ${{ secrets.WEBAWESOME_NPM_TOKEN }}
+
+      - name: Read the Playwright version
+        id: playwright-version
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      # One engine per leg, so the key names it: a Chromium cache restored into the WebKit leg
+      # would leave the probe nothing to launch.
+      - name: Cache Playwright ${{ matrix.browser }}
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ matrix.browser }}-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright ${{ matrix.browser }}
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      # A cache hit restores the browser, not the OS libraries it needs (see `Frontend`).
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps ${{ matrix.browser }}
+
+      # This renders a hostile SVG in eight modes, under the deployed policy and under none, and
+      # fails unless each holds without the other: nothing runs or leaves the origin under the
+      # policy, and the sanitised plan renders with nothing run and nothing fetched with no policy
+      # at all. It needs no build: it bundles src/ui/layouts/sanitise.ts itself and serves its own
+      # pages. In WebKit, the probe lists the four vectors WebKit refuses even unsanitised, and
+      # fails if WebKit ever shows one of them.
+      - name: A hostile SVG is inert under the policy, and after the sanitiser without one
+        run: npm run probe:svg -- --browser=${{ matrix.browser }}
+
+      # The probe's own self-test: with the sanitiser bypassed, the sanitised row must show the
+      # attacks. It passes only when the probe *detects* the bypass, rather than inverting a
+      # failing exit code - an inverted exit would also pass on a crash before anything ran.
+      - name: The SVG probe notices when the sanitiser is bypassed
+        run: node scripts/probe-svg-rendering.mjs --browser=${{ matrix.browser }} --bypass-sanitiser
+
+      # Every sanitiser case in WebKit as well (vitest.webkit.config.ts): the probe renders one
+      # hostile plan, these are the 65 cases, and two of them showed WebKit differing from
+      # Chromium only when someone ran them there by hand. Chromium runs them in `Frontend`.
+      - name: The sanitiser's tests in WebKit
+        if: matrix.browser == 'webkit'
+        run: npm run test:webkit
+
+      # An engine the probe does not know must fail, not quietly fall back to Chromium. Once, in
+      # the shorter leg.
+      - name: The SVG probe refuses an unknown browser
+        if: matrix.browser == 'chromium'
+        run: |
+          if node scripts/probe-svg-rendering.mjs --browser=netscape; then
+            echo "probe:svg accepted --browser=netscape" >&2
+            exit 1
+          fi
 
   images:
     name: Container images
