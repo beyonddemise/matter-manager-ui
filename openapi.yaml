@@ -1773,25 +1773,18 @@ paths:
         mail saying the plan continues and the change scheduled for that day is
         cancelled. When
 
-        the request set paying subscriptions to end at their period end, a
-        second mail follows
-
-        the welcome, naming the day the paid subscription ends (#140); it says
-        nothing of a
-
-        refund. It is sent at most once per subscription: a repeat that finds
-        the subscription
-
-        ending already does not send it, so neither does the repeat after a 503
-        that came after
-
-        Stripe accepted the end (#181). A subscription cancelled at once
-        (nothing was paid), an
-
-        ending recovered from a stamp, and a withdrawal send none. A mail that
-        cannot be sent
-
-        does not fail the request. `notify: false` sends nothing.
+        a paying subscription ends at its period end, a second mail follows the
+        welcome, naming the day each paid subscription ends (#140); it says
+        nothing of a refund. It names every ending in the history whose day is
+        still ahead and that no `ending-mailed` entry names yet (#181), so the
+        next grant with `notify: true` mails an ending a stopped request left
+        unmailed: a 503 part-way, or a crash whose ending a billing sync
+        recovered from its stamp. Each subscription it named gets an
+        `ending-mailed` entry; a mail that cannot be sent writes none and does
+        not fail the request, so the next such grant tries again. A subscription
+        cancelled at once (nothing was paid; its day is the grant's) is never
+        named, and a withdrawal and its repeat send only the withdrawal mail.
+        `notify: false` sends nothing.
       requestBody:
         required: true
         content:
@@ -5457,9 +5450,11 @@ components:
             `subscription-ending` (a paying
 
             subscription a grant set to end at Stripe's period end; nothing was
-            refunded) and
+            refunded),
 
-            `welcome-sent`. Later issues add events; the set is open.
+            `welcome-sent`, `ending-mailed` (the mail naming the day a paid
+            subscription ends went out; one per subscription it named, `endsAt`
+            is that day, #181). Later issues add events; the set is open.
         note:
           type: string
           description: The operator's note, when the change carries one.
@@ -5491,7 +5486,8 @@ components:
             (`subscription-ending`), a scheduled or applied end, the end a
             withdrawal cancelled, or
 
-            the day a free extension runs to (`extension-granted`).
+            the day a free extension runs to (`extension-granted`), or the day
+            an ending mail named (`ending-mailed`).
     Complimentary:
       type: object
       description: >
