@@ -17,8 +17,9 @@
  * **Nothing here decides the plan.** Stripe is the source of truth: a webhook sets `plan`, and
  * the page only shows what the profile says and sends the browser to Stripe's own pages. On a
  * deployment without Stripe (`GET /billing` 404, an empty offer) none of this renders for an
- * account without a subscription, and the page is what it was before billing existed. An account
- * that pays keeps Cancel and the portal whatever the offer is (#490).
+ * account without a subscription, and the page is what it was before billing existed. A
+ * subscription that can still charge always keeps a way out (#490, `planActions`): Cancel or
+ * Keep and the portal while the offer is unknown, the portal alone once nothing is on sale.
  *
  * **No plan literals** (ADR 0009): the plans offered come from `plansForSale`, names from a
  * table keyed by `Plan`.
@@ -454,7 +455,7 @@ export function renderBilling(
   const actions = known
     ? planActions({
         plan: state.plan,
-        offer: state.offer ?? [],
+        offer: state.offer,
         billing,
         account: state.account,
       }).map((action) => actionView(action, stated))

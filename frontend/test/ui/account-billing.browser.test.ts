@@ -285,9 +285,10 @@ describe('an account with a subscription', () => {
     expect(el.querySelector('[data-manage-billing]')?.hasAttribute('disabled')).toBe(false)
   })
 
-  it('shows no portal on a deployment that no longer sells anything', async () => {
+  it('keeps the portal on a deployment that no longer sells anything (#490)', async () => {
+    // The subscription still charges: the portal is how it is ended or paid.
     const { el } = await account({ plan: 'pro', offer: [], billing: ACTIVE })
-    expect(el.querySelector('[data-manage-billing]')).toBeNull()
+    expect(el.querySelector('[data-manage-billing]')).not.toBeNull()
   })
 })
 
@@ -901,9 +902,10 @@ describe('changing the plan (#433)', () => {
     expect(actionTexts(el)).toEqual(['Cancel subscription', 'Payment method and invoices'])
   })
 
-  it('keeps Cancel and the portal when nothing is on sale', async () => {
+  it('keeps the portal, where it can still cancel, when nothing is on sale', async () => {
+    // The change routes answer 409 with no plan on sale; the portal needs only the customer.
     const { el } = await paying(RENEWING_PRO, { offer: [] })
-    expect(actionTexts(el)).toEqual(['Cancel subscription', 'Payment method and invoices'])
+    expect(actionTexts(el)).toEqual(['Payment method and invoices'])
   })
 
   it.each([
