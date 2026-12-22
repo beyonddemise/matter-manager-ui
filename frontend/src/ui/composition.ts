@@ -49,6 +49,7 @@ import { type CredentialsLike, type PasskeySignIn, passkeySignIn } from './passk
 
 import { type PlansApi, plansApi } from './plans.js'
 import { type Locale, profileApi, resolveProfileLocale } from './profile.js'
+import type { ProfileWrites } from './profile-writes.js'
 import type { EscrowKeySource } from './project-actions.js'
 import { type Project, projectsApi } from './projects.js'
 import {
@@ -540,11 +541,13 @@ export function provisioningEscrowKey(fetchImpl: typeof fetch = fetch): EscrowKe
  *
  * @param onCached called once the server's profile is in the cache, so the shell re-reads the
  *   email and plan it shows — one `GET /profile` serves both.
+ * @param writes the shell's ordering of profile writes (#501); see `resolveProfileLocale`.
  */
 export async function followProfileLocale(
   onChange: (locale: Locale) => void,
   onCached?: () => void,
   fetchImpl: typeof fetch = fetch,
+  writes?: ProfileWrites,
 ): Promise<Locale | undefined> {
   try {
     return await resolveProfileLocale(
@@ -553,6 +556,7 @@ export async function followProfileLocale(
       onChange,
       undefined,
       onCached,
+      writes,
     )
   } catch {
     return undefined

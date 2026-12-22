@@ -13,6 +13,7 @@ import {
   profileApi,
   resolveProfileLocale,
 } from '../../src/ui/profile.js'
+import { orderedProfileWrites } from '../../src/ui/profile-writes.js'
 import { forgetTokens, rememberAccessToken } from '../../src/ui/tokens.js'
 
 const PROFILE: Profile = {
@@ -176,6 +177,28 @@ describe('resolving the locale to render with', () => {
     await settled()
 
     expect(writes[0]).toMatchObject({ sub: 'google|1234', locale: 'de', name: 'Ada' })
+  })
+
+  it('does not cache its answer over a newer one written while it was in flight (#501)', async () => {
+    // Startup's read has no timeout. If it answers after a reread that followed a plan change,
+    // its older profile must not replace the newer one: the ticket is taken before the fetch.
+    const { cache, writes } = fakeCache()
+    const ordered = orderedProfileWrites(() => cache)
+    let answer = (_profile: Profile) => {}
+    const held = {
+      read: () =>
+        new Promise<Profile>((resolve) => {
+          answer = resolve
+        }),
+      update: async () => PROFILE,
+    }
+
+    await resolveProfileLocale(held, cache, () => {}, undefined, undefined, ordered)
+    await ordered.ticket()({ sub: 'google|1234', plan: 'home', fetchedAt: 'newer' })
+    answer({ ...PROFILE, plan: 'pro' })
+    await settled()
+
+    expect(writes.map((written) => written.plan)).toEqual(['home'])
   })
 
   it('caches the plan and the limit the server reported', async () => {

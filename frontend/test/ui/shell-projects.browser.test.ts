@@ -50,6 +50,7 @@ import type { SyncableProject } from '../../src/ui/sync/manager.js'
 import '../../src/ui/styles/app.css'
 import type { BillingApi } from '../../src/ui/billing.js'
 import type { Profile } from '../../src/ui/profile.js'
+import type { ProfileWrites } from '../../src/ui/profile-writes.js'
 import type { Probe } from '../../src/ui/startup.js'
 import type { ProjectsView } from '../../src/ui/views/projects.js'
 import type { WaitlistApi, WaitlistOutcome } from '../../src/ui/waitlist.js'
@@ -4240,6 +4241,69 @@ describe('plan changes (#433)', () => {
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(account(element)?.querySelector('[data-keep-plan]')).not.toBeNull()
     expect(readProfile).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps Keep when startup’s profile read answers after the change’s reread (#501)', async () => {
+    // Startup's own `GET /profile` has no timeout. Held here until a refused change has reread
+    // the profile and Keep is up, its older answer must not be cached over the newer one.
+    window.location.hash = '#/account'
+    const store = isolatedProjectStore()
+    let scheduled = false
+    let releaseStartup = () => {}
+    const startupAnswered = new Promise<void>((resolve) => {
+      releaseStartup = resolve
+    })
+    const stale = profile({ plan: 'pro', billing: ACTIVE, account: RENEWING_PRO })
+    // Shaped like `followProfileLocale`: a ticket when the request starts, if the shell gives a
+    // writer; a direct write otherwise.
+    const followLocale = async (
+      _onLocale: unknown,
+      onCached?: () => void,
+      _fetch?: unknown,
+      writes?: ProfileWrites,
+    ) => {
+      const write =
+        writes?.ticket() ?? ((fresh: CachedProfile) => store.cache().writeProfile(fresh))
+      void (async () => {
+        await startupAnswered
+        await write(stale)
+        onCached?.()
+      })()
+      return undefined
+    }
+    const { element } = await mount({
+      store,
+      cachedProfile: stale,
+      followLocale,
+      billing: selling({
+        change: vi.fn(async () => {
+          scheduled = true
+          return { kind: 'change-pending' } as const
+        }),
+      }),
+      readProfile: vi.fn(async () =>
+        serverProfile({
+          plan: 'pro',
+          billing: ACTIVE,
+          account: scheduled ? DOWNGRADING : RENEWING_PRO,
+        }),
+      ),
+    })
+    await waitUntil(
+      () => account(element)?.querySelector('[data-change="home"]') !== null,
+      'no Change to Home',
+    )
+    ;(element.querySelector('account-view [data-change="home"]') as HTMLElement).click()
+    await waitUntil(
+      () => account(element)?.querySelector('[data-keep-plan]') !== null,
+      'Keep never appeared',
+    )
+
+    releaseStartup()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await element.updateComplete
+
+    expect(account(element)?.querySelector('[data-keep-plan]')).not.toBeNull()
   })
 
   it('does not hold a reread behind an earlier one that never answers (#500)', async () => {

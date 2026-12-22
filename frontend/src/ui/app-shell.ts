@@ -1,7 +1,7 @@
 import { msg, updateWhenLocaleChanges } from '@lit/localize'
 import { html, LitElement, type PropertyValues, type TemplateResult } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
-import { isLocalOnlyDatabase } from '../data/local-cache.js'
+import { type CachedProfile, isLocalOnlyDatabase } from '../data/local-cache.js'
 import { PROJECT_KEY_PREFIX } from '../domain/documents/keys.js'
 import { PROJECT_DOCUMENT_ID } from '../domain/documents/project.js'
 import { DEFAULT_PLAN, type Plan, plansForSale } from '../domain/plan.js'
@@ -56,6 +56,7 @@ import { renderNewerSchemaNotice } from './newer-schema-notice.js'
 import type { PasskeySignIn, PasskeySignInOutcome } from './passkey-signin.js'
 import { type PlanMatrix, type PlansApi, resolvePlanMatrix } from './plans.js'
 import { cachedProfileOf, type PlanRequest, type Profile } from './profile.js'
+import { orderedProfileWrites, type ProfileTicket, type ProfileWrites } from './profile-writes.js'
 import { beginProjectAction } from './project-busy.js'
 import type { NewProject, Project } from './projects.js'
 import { ProjectsController } from './projects-controller.js'
@@ -500,10 +501,13 @@ export class AppShell extends LitElement implements ViewHost {
   /** The GitHub redirect; injected by tests so they never navigate. */
   declare signInGitHub?: () => void
   /**
-   * Counts waitlist changes, so a background profile read started by one can tell that a later
-   * change has landed since, and drop its older answer.
+   * Every write of the cached profile, in the order its request started (#500, #501): startup's
+   * read, the rereads and a waitlist change all write through it. The store is read at write
+   * time, so one injected after construction is the one written.
    */
-  private waitlistChanges = 0
+  private readonly profileWrites: ProfileWrites = orderedProfileWrites(() =>
+    (this.projectStore ?? localProjectDefaults).cache(),
+  )
   /** Reads the account's profile from the server; injected by tests, the real API otherwise. */
   declare readProfile?: () => Promise<Profile | undefined>
   /** Whether the "session ended" notice is showing. Dismissed by the reader, never by timeout. */
@@ -530,6 +534,8 @@ export class AppShell extends LitElement implements ViewHost {
   declare followLocale?: (
     onChange: (locale: string) => void,
     onCached?: () => void,
+    fetchImpl?: typeof fetch,
+    writes?: ProfileWrites,
   ) => Promise<unknown>
   /**
    * The local index and databases: what is listed, and where the first-run catalogue is adopted.
@@ -1728,6 +1734,8 @@ export class AppShell extends LitElement implements ViewHost {
         // The fetched profile is in the cache: the email and the plan are read again.
         if (this.projects.isCurrent(generation)) void this.projects.refresh(false)
       },
+      undefined,
+      this.profileWrites,
     )
     this.projects.start()
   }
@@ -1814,7 +1822,7 @@ export class AppShell extends LitElement implements ViewHost {
 
   /**
    * Counts closures and steps back, so an answer that arrives after the dialog closed or the
-   * reader left the step changes nothing — the #224 `waitlistChanges` pattern.
+   * reader left the step changes nothing.
    */
   private signInAttempt = 0
 
@@ -2285,13 +2293,18 @@ export class AppShell extends LitElement implements ViewHost {
     this.waitlistBusy = true
     this.waitlistProblem = undefined
     this.waitlistLeft = false
-    this.waitlistChanges += 1
     // As in `startSyncing`: an answer arriving after a sign-out belongs to the account that left,
     // and must not be cached for whoever comes next.
     const generation = this.projects.generation
+    // Taken as the request goes out: a reread started before it holds an earlier ticket, so its
+    // older answer can never land over the profile this change returns (#501).
+    const write = this.profileWrites.ticket()
     try {
       const outcome = await change(this.waitlist ?? waitlistClient())
-      if (this.projects.isCurrent(generation)) await this.settleWaitlist(outcome, leaving)
+      if (this.projects.isCurrent(generation))
+        await this.settleWaitlist(outcome, leaving, (profile) =>
+          write(profile, () => this.projects.isCurrent(generation)),
+        )
     } finally {
       this.waitlistBusy = false
     }
@@ -2302,8 +2315,16 @@ export class AppShell extends LitElement implements ViewHost {
     if (dialog !== null) await focusWaitlist(dialog)
   }
 
-  /** Shows what a waitlist change came to: the problem, or the profile the server now holds. */
-  private async settleWaitlist(outcome: WaitlistOutcome, leaving: boolean): Promise<void> {
+  /**
+   * Shows what a waitlist change came to: the problem, or the profile the server now holds.
+   *
+   * @param write the change's ticket, taken when its request went out
+   */
+  private async settleWaitlist(
+    outcome: WaitlistOutcome,
+    leaving: boolean,
+    write: (profile: CachedProfile) => ReturnType<ProfileTicket>,
+  ): Promise<void> {
     if (outcome.kind !== 'done') {
       this.waitlistProblem = outcome.kind
       // The server holds a plan this device's cache does not: "Your plan" is out of date. Not
@@ -2314,10 +2335,9 @@ export class AppShell extends LitElement implements ViewHost {
     // The dialog reads the cache. A cache that refuses the write leaves the server right and
     // this device showing the old state, so the reader is told rather than left to wonder
     // (ruling R12). Nothing from the profile goes into the notice or a log.
+    // Skipped counts as stored: a later answer is already in the cache.
     try {
-      await (this.projectStore ?? localProjectDefaults)
-        .cache()
-        .writeProfile(cachedProfileOf(outcome.profile, new Date().toISOString()))
+      await write(cachedProfileOf(outcome.profile, new Date().toISOString()))
     } catch {
       this.waitlistProblem = 'not-stored'
       return
@@ -2339,49 +2359,24 @@ export class AppShell extends LitElement implements ViewHost {
     else this.announcement = leftWaitlistText()
   }
 
-  /** How many profile rereads have started: each takes the next number. See {@link rereadProfile}. */
-  private profileReadsStarted = 0
-  /** The number of the reread whose answer the cache now holds; 0 before any. */
-  private profileWrittenBy = 0
-  /** The profile writes, chained so no two overlap. See {@link rereadProfile}. */
-  private profileWrites: Promise<void> = Promise.resolve()
-
   /**
    * Fetches the profile again and caches it, then re-reads the facts, as startup does
    * (`resolveProfileLocale`). Never throws: offline, or with the cache refusing, the problem the
    * dialog already shows stands, and nothing from the profile goes into a log.
    *
-   * Why the numbering and the chain (#500): two rereads can overlap, because opening the account
-   * page rereads and so does a change the server refuses. Side by side, the older answer could
-   * be written after the newer one, or the two writes could conflict over the cached profile's
-   * `_rev` and the newer one be the write lost: "Press Keep first" beside no Keep. So each
-   * reread is numbered when it starts, the writes take turns, and a write whose answer is older
-   * than the one already cached is dropped. The fetches themselves still run side by side: the
-   * profile fetch has no timeout, and a stalled one must not hold a later reread behind it.
+   * The write goes through {@link profileWrites} with a ticket taken before the fetch, so an
+   * answer older than the cached one is skipped rather than written over it (#500, #501).
    */
   private async rereadProfile(): Promise<void> {
-    const asked = ++this.profileReadsStarted
-    // Dropped if the account signed out meanwhile, or if a later change landed: its answer is
-    // newer than this read's, and writing this one over it would undo it.
+    const write = this.profileWrites.ticket()
+    // Dropped if the account signed out meanwhile: its answer belongs to the account that left.
     const generation = this.projects.generation
-    const change = this.waitlistChanges
-    const overtaken = () => !this.projects.isCurrent(generation) || change !== this.waitlistChanges
+    const current = () => this.projects.isCurrent(generation)
     try {
       const fresh = await (this.readProfile ?? (() => profile().read()))()
-      if (fresh === undefined || overtaken()) return
-      const write = this.profileWrites.then(async () => {
-        if (asked < this.profileWrittenBy || overtaken()) return
-        await (this.projectStore ?? localProjectDefaults)
-          .cache()
-          .writeProfile(cachedProfileOf(fresh, new Date().toISOString()))
-        // Only once written: a newer answer that failed to land must not drop an older one
-        // that is still fresher than what the cache holds.
-        this.profileWrittenBy = asked
-        await this.projects.refresh(false)
-      })
-      // The chain carries on past a failed write; this reread still reports nothing.
-      this.profileWrites = write.catch(() => {})
-      await write
+      if (fresh === undefined || !current()) return
+      const outcome = await write(cachedProfileOf(fresh, new Date().toISOString()), current)
+      if (outcome === 'written') await this.projects.refresh(false)
     } catch {
       // The cached plan stays; the next startup or profile refresh corrects it.
     }
