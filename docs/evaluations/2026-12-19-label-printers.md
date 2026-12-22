@@ -234,7 +234,10 @@ output is unchanged; a test pins that.
 - Screenshots (English and German) and the measurement script and output were kept outside the
   repository, for the pull request's artifacts. They are not committed.
 
-## 6. Draft follow-up issues (not filed)
+## 6. Follow-up issues
+
+> **Filed 2026-12-23.** A is an item in #148 (checks only a person can make), B is #488, C is
+> #489 (marked blocked until users ask for it), and D stays deferred and unfiled.
 
 **A. Print a test label on real hardware before accepting ADR 0027.**
 Print DK-11209 on a QL-800 (USB, macOS and Windows) and on a QL-820NWB (AirPrint from iOS

@@ -77,5 +77,5 @@ The device list shows a name, and at most a spot and a draft or disabled marker.
 
 - [x] #393 Cards showing manufacturer, product and pairing method
 - [x] #394 Filter popover by manufacturer, product and pairing method (domain part can start in parallel with #393)
-- [ ] #427 A truthful label for `unusable` lookups
-- [ ] #428 "Show disabled devices" in the address
+- [x] #427 A truthful label for `unusable` lookups
+- [x] #428 "Show disabled devices" in the address

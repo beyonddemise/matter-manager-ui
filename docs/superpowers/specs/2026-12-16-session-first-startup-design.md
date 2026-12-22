@@ -84,11 +84,11 @@ Status: planned 2026-12-16. Issues: see "Issues" at the end.
 
 ## Issues
 
-- [ ] #386 ADR: session-first startup
-- [ ] #387 Known user, sign-in gate, "Offline · sign-in pending" (needs #386; lands with #390)
-- [ ] #388 One layout for Free and Home, locked "Upgrade to unlock" slots (independent; can go first)
-- [ ] #389 Default project "My SmartHome"; remove the naming step (needs #387)
-- [ ] #390 E2E sign-in fixture and startup-state coverage (with #387 at the latest)
-- [ ] #391 Revisit: offline capture before first sign-in; local projects on shared browsers
+- [x] #386 ADR: session-first startup
+- [x] #387 Known user, sign-in gate, "Offline · sign-in pending" (needs #386; lands with #390)
+- [x] #388 One layout for Free and Home, locked "Upgrade to unlock" slots (independent; can go first)
+- [x] #389 Default project "My SmartHome"; remove the naming step (needs #387)
+- [x] #390 E2E sign-in fixture and startup-state coverage (with #387 at the latest)
+- [x] #391 Revisit: offline capture before first sign-in; local projects on shared browsers
 
 Order: #386 → #388 (parallel) → #387 + #390 → #389. Related: #384 (member → home rename) touches the same plan tables, so land it before #388, or rebase #388 onto it.
