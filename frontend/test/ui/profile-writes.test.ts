@@ -83,10 +83,10 @@ describe('orderedProfileWrites', () => {
     const cache = recordingCache()
     const writes = orderedProfileWrites(() => cache)
     let signedIn = true
-    const first = writes.ticket()
+    const first = writes.ticket(() => signedIn)
     const second = writes.ticket()
 
-    const pending = first(answer('mine'), () => signedIn)
+    const pending = first(answer('mine'))
     signedIn = false
     expect(await pending).toBe('skipped')
     expect(await second(answer('next'))).toBe('written')

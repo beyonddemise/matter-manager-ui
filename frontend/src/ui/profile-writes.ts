@@ -4,21 +4,23 @@ import type { CachedProfile, LocalCache } from '../data/local-cache.js'
  * Writes one answer to the cached profile, in its turn.
  *
  * Resolves `'written'`, or `'skipped'` when, at its turn, an answer to a later request is
- * already cached (the cache is newer than this answer) or `wanted` says no (the account signed
- * out meanwhile, and its answer must not be cached for whoever comes next). Rejects when the
- * cache refuses the write.
- *
- * @param wanted asked at the write's turn, not when the answer arrived: a write can wait
+ * already cached (the cache is newer than this answer) or the ticket's `wanted` says no.
+ * Rejects when the cache refuses the write.
  */
-export type ProfileTicket = (
-  profile: CachedProfile,
-  wanted?: () => boolean,
-) => Promise<'written' | 'skipped'>
+export type ProfileTicket = (profile: CachedProfile) => Promise<'written' | 'skipped'>
 
 /** Hands out {@link ProfileTicket}s. See {@link orderedProfileWrites}. */
 export interface ProfileWrites {
-  /** A ticket for one request: take it when the request starts, not when it answers. */
-  ticket(): ProfileTicket
+  /**
+   * A ticket for one answer. Take it when the request starts, so that anything asked later
+   * outranks it; for an answer that is authoritative from the moment it arrives (a change's own
+   * reply), take it then instead.
+   *
+   * @param wanted asked at the write's turn, which can come well after the answer: false skips
+   *   the write. The shell passes "still the same account", because sign-out destroys the cache
+   *   and an answer written after it would be cached for whoever signs in next.
+   */
+  ticket(wanted?: () => boolean): ProfileTicket
 }
 
 /**
@@ -43,9 +45,9 @@ export function orderedProfileWrites(cache: () => Pick<LocalCache, 'writeProfile
   let turn: Promise<unknown> = Promise.resolve()
 
   return {
-    ticket(): ProfileTicket {
+    ticket(wanted = () => true): ProfileTicket {
       const number = ++taken
-      return (profile, wanted = () => true) => {
+      return (profile) => {
         const write = turn.then(async () => {
           if (number < written || !wanted()) return 'skipped' as const
           await cache().writeProfile(profile)

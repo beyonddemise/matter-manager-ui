@@ -3060,6 +3060,62 @@ describe('upgrading', () => {
     expect(waitlist.calls).toEqual([{ kind: 'leave' }])
   })
 
+  it('keeps a joined waitlist when a reread sent during the join answers after it (#501)', async () => {
+    // The join's reply is the server's state after the change. A profile read sent while the
+    // join was in flight may have been served before the server applied it; landing later, it
+    // must not take the request away again.
+    let answerJoin = (_outcome: WaitlistOutcome) => {}
+    const waitlist = fakeWaitlist(
+      () =>
+        new Promise<WaitlistOutcome>((resolve) => {
+          answerJoin = resolve
+        }),
+    )
+    let answerRead = () => {}
+    const readHeld = new Promise<void>((resolve) => {
+      answerRead = resolve
+    })
+    let reads = 0
+    const readProfile = vi.fn(async () => {
+      reads += 1
+      const before = serverProfile({ plan: 'free', projectLimit: 1 })
+      await readHeld
+      return before
+    })
+    const store = isolatedProjectStore()
+    const { element } = await mount({
+      store,
+      cachedProfile: profile({ plan: 'free', projectLimit: 1 }),
+      waitlist: waitlist.api,
+      readProfile,
+    })
+    const dialog = await openUpgrade(element)
+    await waitUntil(() => dialog.querySelector('[data-join="home"]') !== null, 'no Home to join')
+    ;(dialog.querySelector('[data-join="home"]') as HTMLElement).click()
+    await waitUntil(() => waitlist.calls.length === 1, 'never joined')
+
+    window.location.hash = '#/account'
+    await waitUntil(() => reads === 1, 'the account page never reread the profile')
+    answerJoin({
+      kind: 'done',
+      profile: serverProfile({
+        plan: 'free',
+        projectLimit: 1,
+        planRequested: 'home',
+        requestedAt: AT,
+      }),
+    })
+    await waitUntil(
+      async () => (await store.cache().readProfile())?.planRequested === 'home',
+      'the join never reached the cache',
+    )
+
+    answerRead()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+
+    expect((await store.cache().readProfile())?.planRequested).toBe('home')
+  })
+
   it('shows a date it cannot read as it is', async () => {
     const { element } = await mount({
       cachedProfile: profile({
@@ -4304,6 +4360,53 @@ describe('plan changes (#433)', () => {
     await element.updateComplete
 
     expect(account(element)?.querySelector('[data-keep-plan]')).not.toBeNull()
+  })
+
+  it('never caches startup’s profile when it answers after a sign-out (#501)', async () => {
+    // Sign-out destroys the cache; an answer for the account that left, written after it, would
+    // be read by whoever signs in next on this browser.
+    const store = isolatedProjectStore()
+    let releaseStartup = () => {}
+    const startupAnswered = new Promise<void>((resolve) => {
+      releaseStartup = resolve
+    })
+    let started = false
+    const late = { ...profile({ plan: 'pro' }), fetchedAt: 'late-startup' }
+    const followLocale = async (
+      _onLocale: unknown,
+      _onCached?: () => void,
+      _fetch?: unknown,
+      writes?: ProfileWrites,
+    ) => {
+      const write =
+        writes?.ticket() ?? ((fresh: CachedProfile) => store.cache().writeProfile(fresh))
+      started = true
+      void (async () => {
+        await startupAnswered
+        await write(late).catch(() => {})
+      })()
+      return undefined
+    }
+    const { element, signOutOf } = await mount({
+      store,
+      cachedProfile: profile({ plan: 'pro' }),
+      followLocale,
+    })
+    await waitUntil(() => started, 'startup never asked for the profile')
+
+    await waitUntil(() => element.querySelector('nav [data-sign-out]') !== null, 'not in the menu')
+    ;(element.querySelector('nav [data-sign-out]') as HTMLElement).click()
+    await waitUntil(() => element.querySelector('[data-confirm-sign-out]') !== null, 'no dialog')
+    ;(element.querySelector('[data-confirm-sign-out]') as HTMLElement).click()
+    await waitUntil(
+      () => (signOutOf as ReturnType<typeof vi.fn>).mock.calls.length > 0,
+      'never signed out',
+    )
+
+    releaseStartup()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+
+    expect((await store.cache().readProfile())?.fetchedAt).not.toBe('late-startup')
   })
 
   it('does not hold a reread behind an earlier one that never answers (#500)', async () => {

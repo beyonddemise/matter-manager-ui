@@ -1,7 +1,7 @@
 import { msg, updateWhenLocaleChanges } from '@lit/localize'
 import { html, LitElement, type PropertyValues, type TemplateResult } from 'lit'
 import { keyed } from 'lit/directives/keyed.js'
-import { type CachedProfile, isLocalOnlyDatabase } from '../data/local-cache.js'
+import { isLocalOnlyDatabase } from '../data/local-cache.js'
 import { PROJECT_KEY_PREFIX } from '../domain/documents/keys.js'
 import { PROJECT_DOCUMENT_ID } from '../domain/documents/project.js'
 import { DEFAULT_PLAN, type Plan, plansForSale } from '../domain/plan.js'
@@ -56,7 +56,7 @@ import { renderNewerSchemaNotice } from './newer-schema-notice.js'
 import type { PasskeySignIn, PasskeySignInOutcome } from './passkey-signin.js'
 import { type PlanMatrix, type PlansApi, resolvePlanMatrix } from './plans.js'
 import { cachedProfileOf, type PlanRequest, type Profile } from './profile.js'
-import { orderedProfileWrites, type ProfileTicket, type ProfileWrites } from './profile-writes.js'
+import { orderedProfileWrites, type ProfileWrites } from './profile-writes.js'
 import { beginProjectAction } from './project-busy.js'
 import type { NewProject, Project } from './projects.js'
 import { ProjectsController } from './projects-controller.js'
@@ -1735,7 +1735,9 @@ export class AppShell extends LitElement implements ViewHost {
         if (this.projects.isCurrent(generation)) void this.projects.refresh(false)
       },
       undefined,
-      this.profileWrites,
+      // Startup's answer can arrive after a sign-out (its fetch has no timeout): written then,
+      // it would land in the cache of whoever signs in next.
+      { ticket: () => this.profileWrites.ticket(() => this.projects.isCurrent(generation)) },
     )
     this.projects.start()
   }
@@ -2296,15 +2298,10 @@ export class AppShell extends LitElement implements ViewHost {
     // As in `startSyncing`: an answer arriving after a sign-out belongs to the account that left,
     // and must not be cached for whoever comes next.
     const generation = this.projects.generation
-    // Taken as the request goes out: a reread started before it holds an earlier ticket, so its
-    // older answer can never land over the profile this change returns (#501).
-    const write = this.profileWrites.ticket()
     try {
       const outcome = await change(this.waitlist ?? waitlistClient())
       if (this.projects.isCurrent(generation))
-        await this.settleWaitlist(outcome, leaving, (profile) =>
-          write(profile, () => this.projects.isCurrent(generation)),
-        )
+        await this.settleWaitlist(outcome, leaving, () => this.projects.isCurrent(generation))
     } finally {
       this.waitlistBusy = false
     }
@@ -2318,12 +2315,12 @@ export class AppShell extends LitElement implements ViewHost {
   /**
    * Shows what a waitlist change came to: the problem, or the profile the server now holds.
    *
-   * @param write the change's ticket, taken when its request went out
+   * @param current whether the account that made the change is still the one signed in
    */
   private async settleWaitlist(
     outcome: WaitlistOutcome,
     leaving: boolean,
-    write: (profile: CachedProfile) => ReturnType<ProfileTicket>,
+    current: () => boolean,
   ): Promise<void> {
     if (outcome.kind !== 'done') {
       this.waitlistProblem = outcome.kind
@@ -2335,13 +2332,20 @@ export class AppShell extends LitElement implements ViewHost {
     // The dialog reads the cache. A cache that refuses the write leaves the server right and
     // this device showing the old state, so the reader is told rather than left to wonder
     // (ruling R12). Nothing from the profile goes into the notice or a log.
-    // Skipped counts as stored: a later answer is already in the cache.
+    // The ticket is taken now, as the reply arrives, not when the request went out (#501): the
+    // reply is the server's state after the change, so it outranks every read asked for before
+    // this moment, including one sent while the change was in flight and answered before the
+    // server applied it.
     try {
-      await write(cachedProfileOf(outcome.profile, new Date().toISOString()))
+      await this.profileWrites.ticket(current)(
+        cachedProfileOf(outcome.profile, new Date().toISOString()),
+      )
     } catch {
       this.waitlistProblem = 'not-stored'
       return
     }
+    // Skipped while waiting its turn because the account signed out: nothing more to show.
+    if (!current()) return
     // While leaving, the refresh below renders before it resolves, and that render can close the
     // dialog (`willUpdate`). Set first, so the announcement arrives in that same render rather
     // than after it: on a slow machine the dialog was gone and the region still empty (#369 CI).
@@ -2368,14 +2372,14 @@ export class AppShell extends LitElement implements ViewHost {
    * answer older than the cached one is skipped rather than written over it (#500, #501).
    */
   private async rereadProfile(): Promise<void> {
-    const write = this.profileWrites.ticket()
     // Dropped if the account signed out meanwhile: its answer belongs to the account that left.
     const generation = this.projects.generation
     const current = () => this.projects.isCurrent(generation)
+    const write = this.profileWrites.ticket(current)
     try {
       const fresh = await (this.readProfile ?? (() => profile().read()))()
       if (fresh === undefined || !current()) return
-      const outcome = await write(cachedProfileOf(fresh, new Date().toISOString()), current)
+      const outcome = await write(cachedProfileOf(fresh, new Date().toISOString()))
       if (outcome === 'written') await this.projects.refresh(false)
     } catch {
       // The cached plan stays; the next startup or profile refresh corrects it.
