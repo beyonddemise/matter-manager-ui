@@ -893,6 +893,19 @@ describe('changing the plan (#433)', () => {
     expect(actionTexts(el)).not.toContain('Change to Free')
   })
 
+  // #490: a paying user signing in on a new device while `GET /billing` fails had no way to
+  // cancel. The offer decides what can be bought, not whether a subscription can be left.
+  it('keeps Cancel and the portal when the offer never loaded', async () => {
+    // No `offer` at all: what the page holds while `GET /billing` has not answered.
+    const { el } = await account({ plan: 'pro', billing: ACTIVE, accountState: RENEWING_PRO })
+    expect(actionTexts(el)).toEqual(['Cancel subscription', 'Payment method and invoices'])
+  })
+
+  it('keeps Cancel and the portal when nothing is on sale', async () => {
+    const { el } = await paying(RENEWING_PRO, { offer: [] })
+    expect(actionTexts(el)).toEqual(['Cancel subscription', 'Payment method and invoices'])
+  })
+
   it.each([
     ['a downgrade', DOWNGRADING, 'Keep Pro'],
     ['a cancellation', CANCELLING, 'Keep Home'],

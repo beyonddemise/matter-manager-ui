@@ -16,8 +16,9 @@
  *
  * **Nothing here decides the plan.** Stripe is the source of truth: a webhook sets `plan`, and
  * the page only shows what the profile says and sends the browser to Stripe's own pages. On a
- * deployment without Stripe (`GET /billing` 404, an empty offer) none of this renders, and the
- * page is what it was before billing existed.
+ * deployment without Stripe (`GET /billing` 404, an empty offer) none of this renders for an
+ * account without a subscription, and the page is what it was before billing existed. An account
+ * that pays keeps Cancel and the portal whatever the offer is (#490).
  *
  * **No plan literals** (ADR 0009): the plans offered come from `plansForSale`, names from a
  * table keyed by `Plan`.
