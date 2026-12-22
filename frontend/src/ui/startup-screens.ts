@@ -36,6 +36,8 @@ export interface GateScreen {
   readonly retrying: boolean
   /** The website's links. */
   readonly siteLinks: TemplateResult
+  /** Reloads the page: the storage screen's way forward, since nothing in-page can reopen it. */
+  readonly onReload: () => void
 }
 
 /** The card every gate screen shares: the mark, a heading, the screen's own body. */
@@ -118,6 +120,22 @@ export function renderStartupScreen(
           </p>
           ${retry(screen)}
           <output role="status" data-gate-status>${screen.notice}</output>`,
+      )
+    case 'storage-blocked':
+      // Reload, not Try again: the hung open belongs to this document's IndexedDB connection,
+      // and only a new document gets a new one. `role="alert"`, because the reason arrives with
+      // the screen and must be announced without the person having to look for it.
+      return card(
+        screen,
+        'storage-blocked',
+        msg('Storage unavailable'),
+        html`<wa-callout variant="danger" role="alert" data-storage-blocked>
+            <wa-icon slot="icon" name="triangle-exclamation"></wa-icon>
+            ${msg("Matter Manager can't open its storage in this window. Private browsing in some Safari versions blocks it. Open the app in a normal window.")}
+          </wa-callout>
+          <wa-button data-storage-reload variant="brand" @click=${screen.onReload}>
+            ${msg('Reload')}
+          </wa-button>`,
       )
   }
 }

@@ -2812,6 +2812,14 @@
   <source>The drawing declares more than 200 XML namespaces. Export it again as plain SVG and try again.</source>
   <target>Die Zeichnung deklariert mehr als 200 XML-Namensräume. Exportieren Sie sie erneut als einfaches SVG und versuchen Sie es noch einmal.</target>
 </trans-unit>
+<trans-unit id="s9a036cb04d999cfc">
+  <source>Storage unavailable</source>
+  <target>Speicher nicht verfügbar</target>
+</trans-unit>
+<trans-unit id="sd77236b389627346">
+  <source>Matter Manager can't open its storage in this window. Private browsing in some Safari versions blocks it. Open the app in a normal window.</source>
+  <target>Matter Manager kann seinen Speicher in diesem Fenster nicht öffnen. Der private Modus mancher Safari-Versionen verhindert das. Öffnen Sie die App in einem normalen Fenster.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>
