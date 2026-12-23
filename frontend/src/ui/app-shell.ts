@@ -104,7 +104,7 @@ import { renderStartupScreen, renderStartupWait, unavailableText } from './start
 import type { SyncManager } from './sync/manager.js'
 import type { SyncState } from './sync/replication.js'
 import { startRefresher } from './token-refresher.js'
-import { forgetTokens, pouchRefreshTokenStore } from './tokens.js'
+import { accessToken, forgetTokens, pouchRefreshTokenStore } from './tokens.js'
 import { applyUpdate } from './updates.js'
 import { focusWaitlist, leftWaitlistText, type WaitlistProblem } from './upgrade-dialog.js'
 import type { WaitlistApi, WaitlistOutcome } from './waitlist.js'
@@ -679,10 +679,16 @@ export class AppShell extends LitElement implements ViewHost {
   /**
    * Back from Stripe with the browser's Back button can restore this page from the back/forward
    * cache, exactly as it was left: no load, so no read, and the plan the page shows is whatever
-   * it was before the reader went to Stripe (#491). A restored page reads the profile again.
+   * it was before the reader went to Stripe (#491). A restore is followed like a Portal return,
+   * with the full reread schedule, since it can arrive as soon as the webhook does.
+   *
+   * why it may wait: a page frozen in the cache can come back with its access token expired, and
+   * a read then sends nothing. The follow-up stays owed until `refreshed` renews the token.
    */
   private readonly onPageShow = (event: PageTransitionEvent) => {
-    if (event.persisted && this.session === 'signed-in') void this.rereadProfile()
+    if (!event.persisted || this.session !== 'signed-in') return
+    this.billingFollowOwed = { flow: 'portal', how: 'return' }
+    if (accessToken() !== undefined) this.followBillingReturn()
   }
 
   private readonly onHashChange = () => {
@@ -1385,8 +1391,10 @@ export class AppShell extends LitElement implements ViewHost {
           void (this.escrow ?? prepareEscrow)((this.projectStore ?? localProjectDefaults).cache())
           // What this deployment sells (#263): `GET /billing` needs the session.
           void this.loadBillingOffer()
-          this.followBillingReturn()
         }
+        // Every renewal, not only the first: a page restored from the back/forward cache with
+        // an expired token owes its rereads until now (#491). Nothing owed, nothing done.
+        this.followBillingReturn()
         return
       }
       case 'signed-out':
