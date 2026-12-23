@@ -845,7 +845,13 @@ export class AppShell extends LitElement implements ViewHost {
       for (const wait of this.billingRereads) {
         await new Promise((resolve) => setTimeout(resolve, wait))
         if (!this.projects.isCurrent(generation)) return
-        await this.rereadProfile()
+        const heard = await this.rereadProfile()
+        // why: the token can expire between two reads, and a read then asks nothing. The
+        // follow-up is owed again, whole, and the next `refreshed` runs it (#512 review).
+        if (!heard && accessToken() === undefined) {
+          this.billingFollowOwed = owed
+          return
+        }
         // A subscription that can charge is the new one: an ended one (a returning customer's
         // old `canceled`) is what the webhook has not replaced yet, so the rereads go on.
         if (flow === 'checkout' && canCharge(this.projects.facts?.billing)) return
@@ -1422,6 +1428,8 @@ export class AppShell extends LitElement implements ViewHost {
           this.endReplication()
           forgetTokens()
         }
+        // A follow-up owed is this session's: the next one must not pay it (#512 review).
+        this.billingFollowOwed = undefined
         this.session = 'signed-out'
         // Re-read either way: on a first answer this is the page's session arriving, after a
         // sign-in it is this session's list going stale.
@@ -1433,6 +1441,7 @@ export class AppShell extends LitElement implements ViewHost {
         // with it would only produce 401s.
         this.stopBackfill()
         this.endReplication()
+        this.billingFollowOwed = undefined
         this.session = sessionExpired({ forgetTokens })
         this.sessionEndedNotice = true
         // No longer this session's list: the page falls back to the remembered one, stale.
@@ -2232,6 +2241,7 @@ export class AppShell extends LitElement implements ViewHost {
       // account put here is removed, and goes with it if asked.
       await this.projects.defaultProjectSettled()
       await (this.signOutOf ?? endSession)(this.removeLocalProjects)
+      this.billingFollowOwed = undefined
       this.session = 'signed-out'
     } finally {
       // Cleared only once the session reads `signed-out`, which every trigger site checks.
@@ -2459,21 +2469,28 @@ export class AppShell extends LitElement implements ViewHost {
    *
    * The write goes through {@link profileWrites} with a ticket taken before the fetch, so an
    * answer older than the cached one is skipped rather than written over it (#500, #501).
+   *
+   * @returns `false` when no profile came back: no token, so nothing was asked, or a 401. A
+   *   failed request is `true`, as is an answer for an account that has since left: something was
+   *   heard, so a follow-up schedule goes on rather than being owed again.
    */
-  private async rereadProfile(): Promise<void> {
+  private async rereadProfile(): Promise<boolean> {
     // Dropped if the account signed out meanwhile: its answer belongs to the account that left.
     const generation = this.projects.generation
     const current = () => this.projects.isCurrent(generation)
     const write = this.profileWrites.ticket(current)
     try {
       const fresh = await (this.readProfile ?? (() => profile().read()))()
-      if (fresh === undefined || !current()) return
+      if (fresh === undefined) return false
+      if (!current()) return true
       await write(cachedProfileOf(fresh, new Date().toISOString()))
       // Skipped too: the newer answer's own refresh may still be under way, and a caller that
       // awaits this (Keep) must not finish before the facts show what is cached (#501).
       if (current()) await this.projects.refresh(false)
+      return true
     } catch {
       // The cached plan stays; the next startup or profile refresh corrects it.
+      return true
     }
   }
 

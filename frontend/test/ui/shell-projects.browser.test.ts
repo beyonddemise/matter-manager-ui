@@ -53,7 +53,7 @@ import type { TokenOutcome } from '../../src/ui/composition.js'
 import type { Profile } from '../../src/ui/profile.js'
 import type { ProfileWrites } from '../../src/ui/profile-writes.js'
 import type { Probe } from '../../src/ui/startup.js'
-import { forgetTokens, rememberAccessToken } from '../../src/ui/tokens.js'
+import { accessToken, forgetTokens, rememberAccessToken } from '../../src/ui/tokens.js'
 import type { ProjectsView } from '../../src/ui/views/projects.js'
 import type { WaitlistApi, WaitlistOutcome } from '../../src/ui/waitlist.js'
 import {
@@ -4729,7 +4729,21 @@ describe('plan changes (#433)', () => {
         return { stop() {} }
       },
       again: () => report?.({ kind: 'refreshed', expiresIn: 300 }),
+      /** The server refused the refresh token: the session has ended. */
+      end: () => report?.({ kind: 'ended' }),
     }
+  }
+
+  /** A profile read as the real one behaves: with no access token held, nothing is asked. */
+  const tokenBoundRead = (afterRead: (heard: number) => void = () => {}) => {
+    let heard = 0
+    const read = vi.fn(async () => {
+      if (accessToken() === undefined) return undefined
+      heard += 1
+      afterRead(heard)
+      return serverProfile({ plan: 'home' })
+    })
+    return { read, heard: () => heard }
   }
 
   // #491: Back from Stripe can restore this page from the back/forward cache, with no load at
@@ -4763,6 +4777,52 @@ describe('plan changes (#433)', () => {
     rememberAccessToken({ accessToken: 'renewed', expiresIn: 3600 })
     again()
     expect(await settled(() => readProfile.mock.calls.length)).toBe(before + 3)
+  })
+
+  // A follow-up owed to one session is not paid by the next (#512 review).
+  it('drops a restore’s owed rereads when the session ends before the renewal', async () => {
+    forgetTokens()
+    const { refresher, again, end } = refresherOnDemand()
+    const profileRead = tokenBoundRead()
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home' }),
+      readProfile: profileRead.read,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    end()
+    await waitUntil(() => !signedIn(element), 'the session never ended')
+
+    rememberAccessToken({ accessToken: 'next', expiresIn: 3600 })
+    again()
+    await waitUntil(() => signedIn(element), 'never signed in again')
+    expect(await settled(profileRead.heard)).toBe(0)
+  })
+
+  // The token is checked when the schedule starts, but it can expire between two of its reads.
+  it('owes the rest of a restore’s rereads when the token expires partway through', async () => {
+    rememberAccessToken({ accessToken: 'restored', expiresIn: 3600 })
+    const { refresher, again } = refresherOnDemand()
+    let expireAt = Number.POSITIVE_INFINITY
+    const profileRead = tokenBoundRead((heard) => {
+      if (heard === expireAt) forgetTokens()
+    })
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home' }),
+      readProfile: profileRead.read,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const before = await settled(profileRead.heard)
+    // The first reread is heard, and the token is gone before the second.
+    expireAt = before + 1
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    expect(await settled(profileRead.heard)).toBe(before + 1)
+
+    rememberAccessToken({ accessToken: 'renewed', expiresIn: 3600 })
+    again()
+    expect(await settled(profileRead.heard)).toBe(before + 1 + 3)
   })
 
   it('does not reread on an ordinary page load', async () => {
