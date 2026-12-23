@@ -137,10 +137,13 @@ export function cachedLocale(cached: CachedProfile | undefined): Locale | undefi
 /**
  * The locale a cached profile settles on: `auto` when it holds none, since `auto` is cached as
  * no locale (see {@link cachedProfileOf}). Unlike {@link cachedLocale}, which reports what the
- * first render can use, an absent profile is still `undefined`: nothing is known then.
+ * first render can use, an absent profile, or a locale this build does not know, is still
+ * `undefined`: nothing is known then.
  */
 function settledLocale(cached: CachedProfile | undefined): Locale | undefined {
-  return cached === undefined ? undefined : (cachedLocale(cached) ?? 'auto')
+  if (cached === undefined) return undefined
+  // Absent is how `auto` is stored; a value this build does not know is not a reason to switch.
+  return cached.locale === undefined ? 'auto' : cachedLocale(cached)
 }
 
 /** The cached profile's plan; `free` on a device that never signed in or holds an unknown one. */

@@ -4453,6 +4453,8 @@ describe('plan changes (#433)', () => {
       rereadProfile(): Promise<void>
       projects: { refresh(silent: boolean): Promise<void> }
     }
+    // Taken before the spy wraps it, so the held call can hand on without re-entering the spy.
+    const real = shell.projects.refresh.bind(shell.projects)
     const refresh = vi.spyOn(shell.projects, 'refresh')
 
     const first = shell.rereadProfile()
@@ -4460,7 +4462,6 @@ describe('plan changes (#433)', () => {
     await shell.rereadProfile()
     // Hold the skipped reread's own refresh, to see that it waits for it to finish.
     let releaseRefresh = () => {}
-    const real = refresh.getMockImplementation() ?? shell.projects.refresh.bind(shell.projects)
     refresh.mockImplementationOnce(async (silent) => {
       await new Promise<void>((resolve) => {
         releaseRefresh = resolve
@@ -4480,6 +4481,7 @@ describe('plan changes (#433)', () => {
     releaseRefresh()
     await first
     expect(settled).toBe(true)
+    expect(refresh.mock.calls.length).toBe(afterSecond + 1)
   })
 
   it('does not hold a reread behind an earlier one that never answers (#500)', async () => {
