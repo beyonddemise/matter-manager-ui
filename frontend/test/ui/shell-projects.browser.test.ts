@@ -4610,8 +4610,8 @@ describe('plan changes (#433)', () => {
   })
 
   it('takes every return key off the URL, so a crafted second one does not fire on reload', async () => {
-    window.location.hash = '#/account?checkout=success&change=success&tab=1'
-    const { element } = await mount({
+    window.location.hash = '#/account?checkout=success&change=success&portal=return&tab=1'
+    await mount({
       cachedProfile: profile({ plan: 'home', billing: ACTIVE, account: RENEWING_HOME }),
       billing: selling(),
     })
@@ -4641,6 +4641,55 @@ describe('plan changes (#433)', () => {
       readProfile,
     })
     await waitUntil(() => headline(element) === 'Pro', 'the rereads stopped before the change')
+  })
+
+  // #491: the Portal home (payment method, invoices, cancelling) comes back with `portal=return`.
+  it('rereads after a return from the Portal home, until a cancellation there shows', async () => {
+    window.location.hash = '#/account?portal=return'
+    let calls = 0
+    const readProfile = vi.fn(async () => {
+      calls += 1
+      return serverProfile({
+        plan: 'home',
+        billing: { ...ACTIVE, cancelAtPeriodEnd: calls > 2 },
+        account: RENEWING_HOME,
+      })
+    })
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home', billing: ACTIVE, account: RENEWING_HOME }),
+      billing: selling(),
+      readProfile,
+    })
+    await waitUntil(() => calls > 2, 'the rereads stopped before the cancellation landed')
+    expect(window.location.hash).toBe('#/account')
+    expect(text(account(element)?.querySelector('[data-portal-return]') ?? null)).toBe(
+      'Changes you made in Stripe show here as soon as Stripe confirms them, usually within a minute.',
+    )
+  })
+
+  /** Whether the shell has a confirmed session, the only state in which it reads the profile. */
+  const signedIn = (element: Element) =>
+    (element as unknown as { session?: string }).session === 'signed-in'
+
+  // #491: Back from Stripe can restore this page from the back/forward cache, with no load at all.
+  it('rereads the profile when the browser restores the page from its back/forward cache', async () => {
+    const readProfile = vi.fn(async () => serverProfile({ plan: 'home' }))
+    const { element } = await mount({ cachedProfile: profile({ plan: 'home' }), readProfile })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const before = readProfile.mock.calls.length
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    await waitUntil(() => readProfile.mock.calls.length > before, 'a restored page was not reread')
+  })
+
+  it('does not reread on an ordinary page load', async () => {
+    const readProfile = vi.fn(async () => serverProfile({ plan: 'home' }))
+    const { element } = await mount({ cachedProfile: profile({ plan: 'home' }), readProfile })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    const before = readProfile.mock.calls.length
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(readProfile.mock.calls.length).toBe(before)
   })
 
   it('says quietly that nothing changed when the Portal was left, and forgets it on leaving', async () => {

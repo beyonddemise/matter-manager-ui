@@ -2828,6 +2828,10 @@
   <source>Checking…</source>
   <target>Wird geprüft…</target>
 </trans-unit>
+<trans-unit id="s0886587aa1c5ad61">
+  <source>Changes you made in Stripe show here as soon as Stripe confirms them, usually within a minute.</source>
+  <target>Was Sie bei Stripe geändert haben, erscheint hier, sobald Stripe es bestätigt, meist innerhalb einer Minute.</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

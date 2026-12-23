@@ -676,6 +676,15 @@ export class AppShell extends LitElement implements ViewHost {
    * typed in - so the old view is kept on screen while the guard asks. Leave renders the address
    * the browser is on by then; Stay has the view put its own address back.
    */
+  /**
+   * Back from Stripe with the browser's Back button can restore this page from the back/forward
+   * cache, exactly as it was left: no load, so no read, and the plan the page shows is whatever
+   * it was before the reader went to Stripe (#491). A restored page reads the profile again.
+   */
+  private readonly onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted && this.session === 'signed-in') void this.rereadProfile()
+  }
+
   private readonly onHashChange = () => {
     // The question already on screen is answered for wherever the browser is when it is.
     if (this.askingToLeave) return
@@ -765,7 +774,9 @@ export class AppShell extends LitElement implements ViewHost {
     // arrives with the page, and content a live region already holds when it appears is not
     // announced (WCAG 4.1.3).
     this.announceBillingReturn(back)
-    if (back.how === 'success') this.billingFollowOwed = back
+    // A portal return carries no outcome, so it is always followed: a cancellation there is just
+    // what the webhook has not reached yet (#491).
+    if (back.how === 'success' || back.flow === 'portal') this.billingFollowOwed = back
     if (this.session === 'signed-in') this.followBillingReturn()
   }
 
@@ -1143,6 +1154,7 @@ export class AppShell extends LitElement implements ViewHost {
   override connectedCallback(): void {
     super.connectedCallback()
     window.addEventListener('hashchange', this.onHashChange)
+    window.addEventListener('pageshow', this.onPageShow)
     this.addEventListener('click', this.onLinkClick, { capture: true })
     this.takeBillingReturn()
     // The cache's answer now, for the header; the server is asked once a session is confirmed.
@@ -1618,6 +1630,7 @@ export class AppShell extends LitElement implements ViewHost {
   }
 
   override disconnectedCallback(): void {
+    window.removeEventListener('pageshow', this.onPageShow)
     this.stopResendTicker()
     this.footerObserver?.disconnect()
     this.footerObserver = undefined
