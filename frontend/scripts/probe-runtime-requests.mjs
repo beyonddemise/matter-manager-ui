@@ -141,8 +141,9 @@ const page = context.pages()[0] ?? (await context.newPage())
 try {
   await context.addInitScript(() => localStorage.setItem('mm-beta-notice', '1'))
 } catch (error) {
-  // Before `fail` below exists, so it closes what is open the same way.
-  await context.close()
+  // Before `fail` below exists, so it closes what is open the same way. A close that fails too
+  // must not cost the clean-up after it, or the reason this one is reporting.
+  await context.close().catch(() => {})
   rmSync(profile, { recursive: true, force: true })
   server.close()
   console.error(`The probe could not put the beta notice away: ${error}`)
