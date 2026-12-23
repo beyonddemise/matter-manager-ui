@@ -5,8 +5,9 @@ import '@awesome.me/webawesome-pro/dist/components/checkbox/checkbox.js'
 import '@awesome.me/webawesome-pro/dist/components/dialog/dialog.js'
 import '@awesome.me/webawesome-pro/dist/components/icon/icon.js'
 import '@awesome.me/webawesome-pro/dist/components/tag/tag.js'
-import { fixture, html, waitUntil } from '@open-wc/testing-helpers'
+import { fixture, fixtureCleanup, html, waitUntil } from '@open-wc/testing-helpers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import type { TokenOutcome } from '../../src/ui/composition.js'
 import '../../src/ui/app-shell.js'
 import { BACKFILL_WANTED } from '../../src/ui/catalog.js'
@@ -878,6 +879,9 @@ describe('the beta notice', () => {
   })
 
   afterEach(async () => {
+    // A shell left mounted keeps its notice open as a modal, which would hold focus in the next
+    // test.
+    fixtureCleanup()
     localStorage.setItem(BETA_NOTICE_KEY, BETA_NOTICE_REVISION)
     await activateLocale(SOURCE_LOCALE)
   })
@@ -897,6 +901,11 @@ describe('the beta notice', () => {
     ;(dialog.querySelector('[data-beta-understood]') as HTMLElement).click()
     await waitUntil(() => notice(element)?.open !== true, 'the notice stayed open')
     expect(localStorage.getItem(BETA_NOTICE_KEY)).toBeNull()
+    // Focus goes back to the page's content, not to the body (WCAG 2.4.3).
+    await waitUntil(
+      () => document.activeElement === element.querySelector('main'),
+      'focus was not returned to the page',
+    )
 
     element.remove()
     await opened(await shell())
@@ -919,7 +928,7 @@ describe('the beta notice', () => {
     const element = await shell()
     const dialog = await opened(element)
     ;(dialog.querySelector('[data-beta-remember]') as HTMLElement).click()
-    dialog.open = false
+    await userEvent.keyboard('{Escape}')
     await waitUntil(() => localStorage.getItem(BETA_NOTICE_KEY) !== null, 'the choice was lost')
     expect(localStorage.getItem(BETA_NOTICE_KEY)).toBe(BETA_NOTICE_REVISION)
   })

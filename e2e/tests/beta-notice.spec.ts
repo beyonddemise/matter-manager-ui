@@ -17,8 +17,9 @@ test('opens over the started app, and leaves it usable once understood', async (
 
   await dialog.getByRole('button', { name: 'I understand' }).click()
   await expect(shown).toBeHidden()
-  // The app beneath takes input again: its navigation goes somewhere.
-  await page.goto('/#/devices')
+  // The app beneath takes pointer input again: its own navigation link goes somewhere. A closed
+  // dialog still blocking clicks would fail here.
+  await page.getByRole('link', { name: 'Devices' }).first().click()
   await expect(page).toHaveURL(/#\/devices$/)
   await expect(shown).toBeHidden()
 })

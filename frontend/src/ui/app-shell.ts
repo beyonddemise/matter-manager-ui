@@ -2599,7 +2599,9 @@ export class AppShell extends LitElement implements ViewHost {
           onConfirmUnpushed: this.onSignOutUnpushed,
         })}
 
-        <main class="wa-stack wa-gap-m app-main">
+        <!-- tabindex -1: focusable by the shell, not by Tab. The beta notice returns focus here,
+             since what had focus when it opened at startup is usually gone (#510). -->
+        <main class="wa-stack wa-gap-m app-main" tabindex="-1">
           <!-- Offered, never applied by itself. Reloading out from under someone mid-form is
                how an update becomes something that happened to them. -->
           ${
@@ -2706,6 +2708,9 @@ export class AppShell extends LitElement implements ViewHost {
           @beta-notice-close=${(event: CustomEvent<BetaNoticeCloseDetail>) => {
             if (event.detail.remember) rememberBetaNotice(() => localStorage)
             this.betaNoticeOpen = false
+            // The dialog opened at startup with nothing focused to go back to, so focus would
+            // fall to the body: the page's content is where a keyboard reader carries on.
+            this.querySelector<HTMLElement>('main')?.focus()
           }}
         ></beta-notice>
       </wa-page>
