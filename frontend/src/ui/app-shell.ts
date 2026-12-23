@@ -501,9 +501,11 @@ export class AppShell extends LitElement implements ViewHost {
   /** The GitHub redirect; injected by tests so they never navigate. */
   declare signInGitHub?: () => void
   /**
-   * Every write of the cached profile, in the order its request started (#500, #501): startup's
-   * read, the rereads and a waitlist change all write through it. The store is read at write
-   * time, so one injected after construction is the one written.
+   * Every write of the cached profile goes through here (#500, #501): startup's read, the rereads
+   * and a waitlist change. Each takes a numbered ticket, and an answer is skipped once one with a
+   * later ticket is cached. Reads take theirs when the request starts; a waitlist change takes
+   * its own when the reply arrives, because that reply outranks every read asked before it. The
+   * store is read at write time, so one injected after construction is the one written.
    */
   private readonly profileWrites: ProfileWrites = orderedProfileWrites(() =>
     (this.projectStore ?? localProjectDefaults).cache(),
