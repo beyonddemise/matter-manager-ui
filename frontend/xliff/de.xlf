@@ -1556,10 +1556,6 @@
   <source>Next billing date: <x id="0" equiv-text="${date}"/></source>
   <target>Nächste Abrechnung: <x id="0" equiv-text="${date}"/></target>
 </trans-unit>
-<trans-unit id="s6a567d97c0b01ee6">
-  <source>Your last payment did not go through. Update your payment method under Manage billing.</source>
-  <target>Ihre letzte Zahlung ist nicht eingegangen. Aktualisieren Sie Ihre Zahlungsmethode unter „Abrechnung verwalten“.</target>
-</trans-unit>
 <trans-unit id="sa2022da40e58def0">
   <source>Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a minute.</source>
   <target>Vielen Dank. Ihr Tarif ändert sich, sobald Stripe die Zahlung bestätigt, meist innerhalb einer Minute.</target>
@@ -2165,10 +2161,6 @@
   <source>Somebody else changed this at the same time. Please try again in a moment.</source>
   <target>Jemand anderes hat dies gleichzeitig geändert. Bitte versuchen Sie es gleich noch einmal.</target>
 </trans-unit>
-<trans-unit id="s08ab28ec35a7a20a">
-  <source>Your last payment did not go through. If it stays unpaid, your plan ends and your projects on the server become read-only. Update your payment method under Manage billing.</source>
-  <target>Ihre letzte Zahlung ist nicht eingegangen. Bleibt sie aus, endet Ihr Tarif und Ihre Projekte auf dem Server sind nur noch lesbar. Aktualisieren Sie Ihre Zahlungsmethode unter „Abrechnung verwalten“.</target>
-</trans-unit>
 <trans-unit id="s93e7558c5d849127">
   <source>Your last payment did not go through. If it stays unpaid, your plan ends and your projects on the server become read-only. Update your payment method under Account, Manage billing.</source>
   <target>Ihre letzte Zahlung ist nicht eingegangen. Bleibt sie aus, endet Ihr Tarif und Ihre Projekte auf dem Server sind nur noch lesbar. Aktualisieren Sie Ihre Zahlungsmethode unter „Konto“, „Abrechnung verwalten“.</target>
@@ -2672,14 +2664,6 @@
   <source>Your plan stays <x id="0" equiv-text="${planName(plan)}"/>. The scheduled change was taken back.</source>
   <target>Ihr Tarif bleibt <x id="0" equiv-text="${planName(plan)}"/>. Die geplante Änderung wurde zurückgenommen.</target>
 </trans-unit>
-<trans-unit id="se964465091344fdc">
-  <source>Your last payment did not go through. If it stays unpaid, your plan ends and your projects on the server become read-only. Update your payment method under Payment method and invoices.</source>
-  <target>Ihre letzte Zahlung ist nicht eingegangen. Bleibt sie aus, endet Ihr Tarif und Ihre Projekte auf dem Server sind nur noch lesbar. Aktualisieren Sie Ihre Zahlungsmethode unter „Zahlungsmethode und Rechnungen“.</target>
-</trans-unit>
-<trans-unit id="sc7d5b9f852bf1818">
-  <source>Your last payment did not go through. Update your payment method under Payment method and invoices.</source>
-  <target>Ihre letzte Zahlung ist nicht eingegangen. Aktualisieren Sie Ihre Zahlungsmethode unter „Zahlungsmethode und Rechnungen“.</target>
-</trans-unit>
 <trans-unit id="sb1f776a411f7b470">
   <source>Cancel subscription</source>
   <target>Abonnement kündigen</target>
@@ -2819,6 +2803,18 @@
 <trans-unit id="sd77236b389627346">
   <source>Matter Manager can't open its storage in this window. Private browsing in some Safari versions blocks it. Open the app in a normal window.</source>
   <target>Matter Manager kann seinen Speicher in diesem Fenster nicht öffnen. Das private Surfen mancher Safari-Versionen verhindert das. Öffnen Sie die App in einem normalen Fenster.</target>
+</trans-unit>
+<trans-unit id="s9e9dd5f3e7bc420c">
+  <source>Cancel or manage subscription</source>
+  <target>Abonnement kündigen oder verwalten</target>
+</trans-unit>
+<trans-unit id="s37507511517ac030">
+  <source>Your last payment did not go through. If it stays unpaid, your plan ends and your projects on the server become read-only. Update your payment method under <x id="0" equiv-text="${portal}"/>.</source>
+  <target>Ihre letzte Zahlung ist nicht eingegangen. Bleibt sie aus, endet Ihr Tarif und Ihre Projekte auf dem Server sind nur noch lesbar. Aktualisieren Sie Ihre Zahlungsmethode unter „<x id="0" equiv-text="${portal}"/>“.</target>
+</trans-unit>
+<trans-unit id="s8e23cb3e5b73a8dc">
+  <source>Your last payment did not go through. Update your payment method under <x id="0" equiv-text="${portal}"/>.</source>
+  <target>Ihre letzte Zahlung ist nicht eingegangen. Aktualisieren Sie Ihre Zahlungsmethode unter „<x id="0" equiv-text="${portal}"/>“.</target>
 </trans-unit>
 <trans-unit id="s1f7e12b71164c5da">
   <source>Imprint</source>

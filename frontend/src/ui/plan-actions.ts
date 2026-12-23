@@ -41,15 +41,19 @@ export type PlanAction =
   | { readonly kind: 'cancel' }
   /** `POST /billing/undo`: the scheduled change is taken back, and `plan` renews. */
   | { readonly kind: 'keep'; readonly plan: Plan }
-  /** `POST /billing/portal`: the Customer Portal home, for the payment method and invoices. */
-  | { readonly kind: 'portal' }
+  /**
+   * `POST /billing/portal`: the Customer Portal home, for the payment method and invoices.
+   * `cancels` when it is also the only way to end the subscription (nothing on sale, #490): the
+   * page then names it for cancelling, which §312k BGB expects a reader to be able to find.
+   */
+  | { readonly kind: 'portal'; readonly cancels?: true }
 
 /** What the actions are decided from: the cached profile's plan and state, and the offer. */
 export interface PlanActionFacts {
   /** The account's plan. */
   readonly plan: Plan
-  /** The plans the deployment sells; empty when it sells nothing. */
-  readonly offer: readonly Plan[]
+  /** The plans the deployment sells; empty when it sells nothing, `undefined` while unknown. */
+  readonly offer: readonly Plan[] | undefined
   /** The Stripe subscription, as the profile reports it. */
   readonly billing: Billing | undefined
   /** The account's state; `undefined` from a backend older than #118. */
@@ -91,12 +95,23 @@ function paidActions(account: Account, offer: readonly Plan[], billing: Billing)
 /**
  * The Plan card's actions for the account, in page order; empty when it has none.
  *
- * Nothing is offered on a deployment that sells nothing: every route behind these buttons is a
- * 404 there.
+ * **The offer gates buying, never leaving** (#490). Cancelling has to stay reachable (§312k
+ * BGB), and a failed payment has to stay payable, whatever `GET /billing` said:
+ *
+ * - **Unknown** (`undefined`, never loaded): nothing can be bought, but a paying account keeps
+ *   Cancel or Keep and the portal. The server most likely still sells its plan.
+ * - **Empty** (the deployment sells nothing): `POST /billing/change` and `/undo` answer 409
+ *   `no-billing-account` without a plan on sale, so the only action is the portal, which needs
+ *   just the Stripe customer and can cancel and take a new card. It is offered to any account
+ *   whose subscription can still charge. With billing switched off altogether it answers 404,
+ *   which the page reports as unavailable: better than no way out.
  */
 export function planActions(facts: PlanActionFacts): readonly PlanAction[] {
-  const { plan, offer, billing, account } = facts
-  if (offer.length === 0 || isComplimentary(account)) return []
+  const { plan, billing, account } = facts
+  if (isComplimentary(account)) return []
+  if (facts.offer?.length === 0)
+    return canCharge(billing) ? [{ kind: 'portal', cancels: true }] : []
+  const offer = facts.offer ?? []
   // A paid state with a subscription that grants its plan: the change routes apply. Without
   // one (an operator's plan with no subscription behind it) there is nothing to change in Stripe.
   if (account?.state === 'renewing' || account?.state === 'changing')

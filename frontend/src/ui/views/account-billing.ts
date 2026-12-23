@@ -16,8 +16,10 @@
  *
  * **Nothing here decides the plan.** Stripe is the source of truth: a webhook sets `plan`, and
  * the page only shows what the profile says and sends the browser to Stripe's own pages. On a
- * deployment without Stripe (`GET /billing` 404, an empty offer) none of this renders, and the
- * page is what it was before billing existed.
+ * deployment without Stripe (`GET /billing` 404, an empty offer) none of this renders for an
+ * account without a subscription, and the page is what it was before billing existed. A
+ * subscription that can still charge always keeps a way out (#490, `planActions`): Cancel or
+ * Keep and the portal while the offer is unknown, the portal alone once nothing is on sale.
  *
  * **No plan literals** (ADR 0009): the plans offered come from `plansForSale`, names from a
  * table keyed by `Plan`.
@@ -303,29 +305,28 @@ export function renderAccountState(account: Account | undefined): TemplateResult
 }
 
 /**
- * A payment that did not go through: past due (Stripe retries, the plan still holds) or unpaid
- * (the plan has lapsed). Either way the remedy is the portal's payment method, so it says so.
+ * What the portal's button reads. "Payment method and invoices" since #433, beside its own Cancel
+ * or Keep; "Manage billing" on the page an older backend gets; and, when it is the only way out
+ * of a subscription (`cancels`, #490), a name that says it cancels.
  */
-function paymentProblem(billing: Billing, stated: boolean): TemplateResult | typeof nothing {
+function portalLabel(stated: boolean, cancels: boolean): string {
+  if (!stated) return msg('Manage billing')
+  return cancels ? msg('Cancel or manage subscription') : msg('Payment method and invoices')
+}
+
+/**
+ * A payment that did not go through: past due (Stripe retries, the plan still holds) or unpaid
+ * (the plan has lapsed). Either way the remedy is the portal's payment method, so it says so,
+ * naming the portal's button as it reads on this page (`portal`, {@link portalLabel}).
+ */
+function paymentProblem(billing: Billing, portal: string): TemplateResult | typeof nothing {
   if (billing.status !== 'past_due' && billing.status !== 'unpaid') return nothing
-  const due = billing.status === 'past_due'
-  // The remedy is named as its button reads: "Payment method and invoices" since #433, and
-  // "Manage billing" on the page an older backend gets.
-  const text = stated
-    ? due
+  const text =
+    billing.status === 'past_due'
       ? msg(
-          'Your last payment did not go through. If it stays unpaid, your plan ends and your projects on the server become read-only. Update your payment method under Payment method and invoices.',
+          str`Your last payment did not go through. If it stays unpaid, your plan ends and your projects on the server become read-only. Update your payment method under ${portal}.`,
         )
-      : msg(
-          'Your last payment did not go through. Update your payment method under Payment method and invoices.',
-        )
-    : due
-      ? msg(
-          'Your last payment did not go through. If it stays unpaid, your plan ends and your projects on the server become read-only. Update your payment method under Manage billing.',
-        )
-      : msg(
-          'Your last payment did not go through. Update your payment method under Manage billing.',
-        )
+      : msg(str`Your last payment did not go through. Update your payment method under ${portal}.`)
   return html`<wa-callout variant="warning" data-billing-payment>
     <wa-icon slot="icon" name="triangle-exclamation"></wa-icon>
     ${text}
@@ -425,7 +426,7 @@ function actionView(action: PlanAction, stated: boolean): ActionView {
       }
     case 'portal':
       return {
-        label: stated ? msg('Payment method and invoices') : msg('Manage billing'),
+        label: portalLabel(stated, action.cancels === true),
         pending: 'portal',
         attribute: 'data-manage-billing',
         value: '',
@@ -450,14 +451,15 @@ export function renderBilling(
   const known = knownAccount(state.session)
   const billing = known ? state.billing : undefined
   const stated = state.account !== undefined
-  const actions = known
-    ? planActions({
-        plan: state.plan,
-        offer: state.offer ?? [],
-        billing,
-        account: state.account,
-      }).map((action) => actionView(action, stated))
+  const planned = known
+    ? planActions({ plan: state.plan, offer: state.offer, billing, account: state.account })
     : []
+  const actions = planned.map((action) => actionView(action, stated))
+  // The payment warning names the portal's button as it reads here.
+  const portal = portalLabel(
+    stated,
+    planned.some((action) => action.kind === 'portal' && action.cancels === true),
+  )
   const note = state.billingReturn === undefined ? nothing : returnNote(state.billingReturn)
   // The problem counts: a refused Checkout can empty the offer behind it (`not-offered` reloads
   // it), and the reader must still hear why the press did nothing.
@@ -510,8 +512,8 @@ export function renderBilling(
         ? nothing
         : // With a state, its headline says the dates and the change (`renderAccountState`).
           stated
-          ? paymentProblem(billing, stated)
-          : html`${dates(billing)}${planChange(planChangeOf(undefined, billing))}${paymentProblem(billing, stated)}`
+          ? paymentProblem(billing, portal)
+          : html`${dates(billing)}${planChange(planChangeOf(undefined, billing))}${paymentProblem(billing, portal)}`
     }
     <div data-billing-status role="status" class="wa-stack wa-gap-s">${problem}</div>
     ${actions.length > 0 ? html`<div class="wa-cluster wa-gap-s">${buttons}</div>` : nothing}

@@ -39,7 +39,8 @@ interface Row {
   readonly plan: Plan
   readonly account: Account | undefined
   readonly billing?: Billing
-  readonly offer?: readonly Plan[]
+  /** `'unknown'`: an offer that never loaded. Absent: the deployment sells Home and Pro. */
+  readonly offer?: readonly Plan[] | 'unknown'
   readonly actions: readonly PlanAction[]
 }
 
@@ -153,11 +154,85 @@ const ROWS: readonly Row[] = [
     account: { state: 'complimentary', plan: 'pro' },
     actions: [],
   },
+  // #490: the offer decides what can be bought, never whether a subscription can be left
+  // (§312k BGB). An offer that never loaded says nothing either way, so the changes stay. An offer
+  // known to be empty means the change routes answer 409 (no plan on sale), so the portal, which
+  // needs only a Stripe customer, is the way to cancel or pay.
   {
-    name: 'a deployment that sells nothing: nothing, whatever the state',
+    name: 'offer unknown, renewing: Cancel and the portal, nothing to buy (#490)',
+    plan: 'pro',
+    account: renewing('pro'),
+    billing: sub('active'),
+    offer: 'unknown',
+    actions: [{ kind: 'cancel' }, { kind: 'portal' }],
+  },
+  {
+    name: 'offer unknown, a change scheduled: Keep and the portal (#490)',
+    plan: 'pro',
+    account: changing('pro', 'free', 'cancel'),
+    billing: sub('active', true),
+    offer: 'unknown',
+    actions: [{ kind: 'keep', plan: 'pro' }, { kind: 'portal' }],
+  },
+  {
+    name: 'offer unknown, a failed payment: the portal first, then Cancel (#490)',
+    plan: 'home',
+    account: renewing('home'),
+    billing: sub('past_due'),
+    offer: 'unknown',
+    actions: [{ kind: 'portal' }, { kind: 'cancel' }],
+  },
+  {
+    name: 'offer unknown, free: nothing to buy',
+    plan: 'free',
+    account: { state: 'free', plan: 'free' },
+    offer: 'unknown',
+    actions: [],
+  },
+  {
+    name: 'nothing on sale, renewing: the portal, which can still cancel (#490)',
     plan: 'home',
     account: renewing('home'),
     billing: sub('active'),
+    offer: [],
+    actions: [{ kind: 'portal', cancels: true }],
+  },
+  {
+    name: 'nothing on sale, a change scheduled: the portal (#490)',
+    plan: 'pro',
+    account: changing('pro', 'free', 'cancel'),
+    billing: sub('active', true),
+    offer: [],
+    actions: [{ kind: 'portal', cancels: true }],
+  },
+  {
+    name: 'nothing on sale, free with an unpaid subscription: the portal to pay or end it (#490)',
+    plan: 'free',
+    account: { state: 'free', plan: 'free' },
+    billing: sub('unpaid'),
+    offer: [],
+    actions: [{ kind: 'portal', cancels: true }],
+  },
+  {
+    name: 'nothing on sale, no state, a subscription: the portal (#490)',
+    plan: 'home',
+    account: undefined,
+    billing: sub('active'),
+    offer: [],
+    actions: [{ kind: 'portal', cancels: true }],
+  },
+  {
+    name: 'nothing on sale, free: nothing',
+    plan: 'free',
+    account: { state: 'free', plan: 'free' },
+    offer: [],
+    actions: [],
+  },
+  {
+    name: 'nothing on sale, free after an ended subscription: nothing',
+    plan: 'free',
+    account: { state: 'free', plan: 'free' },
+    billing: sub('canceled'),
     offer: [],
     actions: [],
   },
@@ -186,38 +261,29 @@ const ROWS: readonly Row[] = [
   },
 ]
 
+/** The facts a row stands for; `'unknown'` becomes the offer that never loaded. */
+const factsOf = (row: Row) => ({
+  plan: row.plan,
+  offer: row.offer === 'unknown' ? undefined : (row.offer ?? SELLS),
+  billing: row.billing,
+  account: row.account,
+})
+
 describe('planActions', () => {
   it.each(ROWS)('$name', (row) => {
-    expect(
-      planActions({
-        plan: row.plan,
-        offer: row.offer ?? SELLS,
-        billing: row.billing,
-        account: row.account,
-      }),
-    ).toEqual(row.actions)
+    expect(planActions(factsOf(row))).toEqual(row.actions)
   })
 
   it('never offers a change to Free: cancelling is that change (#431)', () => {
     for (const row of ROWS) {
-      const actions = planActions({
-        plan: row.plan,
-        offer: row.offer ?? SELLS,
-        billing: row.billing,
-        account: row.account,
-      })
+      const actions = planActions(factsOf(row))
       expect(actions).not.toContainEqual({ kind: 'downgrade', plan: 'free' })
     }
   })
 
   it('never offers an upgrade while a change is scheduled (#431)', () => {
     for (const row of ROWS.filter((r) => r.account?.state === 'changing')) {
-      const actions = planActions({
-        plan: row.plan,
-        offer: row.offer ?? SELLS,
-        billing: row.billing,
-        account: row.account,
-      })
+      const actions = planActions(factsOf(row))
       expect(actions.map((action) => action.kind)).not.toContain('upgrade')
       expect(actions.map((action) => action.kind)).not.toContain('subscribe')
     }
