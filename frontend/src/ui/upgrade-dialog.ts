@@ -29,6 +29,7 @@
 import { msg, str } from '@lit/localize'
 import { html, type TemplateResult } from 'lit'
 import { PLAN_FEATURES, PLANS, type Plan, planSyncs, plansAbove, readPlan } from '../domain/plan.js'
+import { type PlanPrices, priceText } from './billing-price.js'
 import { getLocale } from './i18n/localization.js'
 import type { PlanMatrix } from './plans.js'
 import type { PlanRequest } from './profile.js'
@@ -47,8 +48,8 @@ export function planName(plan: Plan): string {
 }
 
 /**
- * The price row's words. No amount: the published matrix and Stripe's Checkout state it (ADR
- * 0009, update 2026-11-24), and this row only shows when no matrix was ever heard.
+ * The price row's words when the offer gives no Price for the plan: no amount, since none is
+ * known here. With a Price (#493) the row states it instead, as Checkout will charge it.
  */
 const PRICES: Readonly<Record<'free' | 'subscription' | 'complimentary', () => string>> = {
   /* why: this shares its id with the plan name "Free"; a `desc` alone does not split the two
@@ -66,6 +67,12 @@ const PRICES: Readonly<Record<'free' | 'subscription' | 'complimentary', () => s
  */
 const MATRIX_PRICE_ROW = 'price'
 
+/**
+ * The label of a price row this page adds to a matrix where no column has one: the backend's
+ * own. Not localized, like the operator's other row labels beside it.
+ */
+const PRICE_ROW_LABEL = 'Price'
+
 /** Whether a matrix row label is the price row: compared without regard to case or edges. */
 const isPriceRow = (label: string): boolean => label.trim().toLowerCase() === MATRIX_PRICE_ROW
 
@@ -81,8 +88,15 @@ function included(yes: boolean): TemplateResult {
 interface Row {
   readonly id: string
   readonly label: () => string
-  /** The row's value for `plan`; `complimentary` when it is the account's own, granted plan. */
-  readonly value: (plan: Plan, complimentary: boolean) => TemplateResult | string
+  /**
+   * The row's value for `plan`; `complimentary` when it is the account's own, granted plan, and
+   * `prices` the offer's (#493).
+   */
+  readonly value: (
+    plan: Plan,
+    complimentary: boolean,
+    prices: PlanPrices,
+  ) => TemplateResult | string
 }
 
 /**
@@ -106,8 +120,11 @@ const ROWS: readonly Row[] = [
   {
     id: 'price',
     label: () => msg('Price'),
-    value: (plan, complimentary) =>
-      PRICES[complimentary ? 'complimentary' : PLAN_FEATURES[plan].price](),
+    value: (plan, complimentary, prices) => {
+      if (complimentary) return PRICES.complimentary()
+      const price = prices[plan]
+      return price === undefined ? PRICES[PLAN_FEATURES[plan].price]() : priceText(price)
+    },
   },
 ]
 
@@ -127,6 +144,7 @@ function yourPlan(): TemplateResult {
 function comparisonTable(
   isCurrent: (plan: Plan) => boolean,
   isGranted: (plan: Plan) => boolean,
+  prices: PlanPrices,
 ): TemplateResult {
   const highlight = (plan: Plan) => (isCurrent(plan) ? 'app-plan-current' : '')
   return html`<table data-plan-table class="app-plan-table wa-desktop-only">
@@ -152,7 +170,7 @@ function comparisonTable(
             <th scope="row" class="app-plan-label">${row.label()}</th>
             ${PLANS.map(
               (plan) =>
-                html`<td data-plan=${plan} class=${highlight(plan)}>${row.value(plan, isGranted(plan))}</td>`,
+                html`<td data-plan=${plan} class=${highlight(plan)}>${row.value(plan, isGranted(plan), prices)}</td>`,
             )}
           </tr>`,
       )}
@@ -164,6 +182,7 @@ function comparisonTable(
 function comparisonCards(
   isCurrent: (plan: Plan) => boolean,
   isGranted: (plan: Plan) => boolean,
+  prices: PlanPrices,
 ): TemplateResult {
   return html`<div data-plan-cards class="wa-stack wa-gap-s wa-mobile-only">
     ${PLANS.map(
@@ -178,7 +197,7 @@ function comparisonCards(
               (row) =>
                 html`<div class="wa-split wa-gap-s" data-row=${row.id}>
                   <dt class="app-plan-label">${row.label()}</dt>
-                  <dd>${row.value(plan, isGranted(plan))}</dd>
+                  <dd>${row.value(plan, isGranted(plan), prices)}</dd>
                 </div>`,
             )}
           </dl>
@@ -198,35 +217,60 @@ interface MatrixColumn {
   readonly current: boolean
 }
 
-/** The matrix's columns in the server's order, the account's own marked. */
+/**
+ * The matrix's columns in the server's order, the account's own marked. A column whose plan has
+ * a Price on offer states it in the price row (#493), over the operator's free text: the
+ * amount Checkout charges is Stripe's, not copy.
+ */
 function matrixColumns(
   matrix: PlanMatrix,
   current: Plan,
   complimentary: boolean,
+  prices: PlanPrices,
 ): readonly MatrixColumn[] {
+  // One label for the price row across the matrix, so a cell added to a column lines up with
+  // the row the operator's other columns already have.
+  const label =
+    Object.values(matrix)
+      .flatMap((rows) => Object.keys(rows))
+      .find(isPriceRow) ?? PRICE_ROW_LABEL
   return Object.entries(matrix).map(([key, rows]) => {
     // Two Plan variables compared, never a tier literal (ADR 0009): `readPlan` is the lookup.
-    const isCurrent = readPlan(key) === current
+    const plan = readPlan(key)
+    const isCurrent = plan === current
+    const price = plan === undefined ? undefined : prices[plan]
     return {
       key,
-      rows: isCurrent && complimentary ? granted(rows) : rows,
+      rows:
+        isCurrent && complimentary
+          ? withPrice(rows, PRICES.complimentary(), label)
+          : price === undefined
+            ? rows
+            : withPrice(rows, priceText(price), label),
       current: isCurrent,
     }
   })
 }
 
 /**
- * A complimentary account's own column (#432): its price row says the plan is granted, not what
- * it would cost, since the account pays nothing for it. Every other row stays the operator's.
+ * A column with its price row saying `price`; every other row stays the operator's. A
+ * complimentary account's own column (#432) says the plan is granted, since the account pays
+ * nothing for it; a column with a Price on offer says the Price (#493).
+ *
+ * A column with no price row gets one under `label`, the matrix's own price-row label when any
+ * column has one, so a Price on offer is stated wherever the plans are compared and the row
+ * stays one row. Columns without a Price leave its cell empty, as `matrixLabels` leaves any row a
+ * column misses.
  */
-function granted(
+function withPrice(
   rows: Readonly<Record<string, string | number>>,
+  price: string,
+  label: string,
 ): Readonly<Record<string, string | number>> {
+  const entries = Object.entries(rows)
+  if (!entries.some(([own]) => isPriceRow(own))) return { ...rows, [label]: price }
   return Object.fromEntries(
-    Object.entries(rows).map(([label, value]) => [
-      label,
-      isPriceRow(label) ? PRICES.complimentary() : value,
-    ]),
+    entries.map(([label, value]) => [label, isPriceRow(label) ? price : value]),
   )
 }
 
@@ -314,6 +358,25 @@ function matrixCards(columns: readonly MatrixColumn[]): TemplateResult {
 }
 
 /**
+ * Whether {@link renderPlanComparison} states a Price (#493): a plan it compares has one, and is
+ * not the account's own granted plan, which says Complimentary instead.
+ */
+export function comparisonShowsPrices(
+  current: Plan,
+  matrix: PlanMatrix | undefined,
+  complimentary: boolean,
+  prices: PlanPrices,
+): boolean {
+  const compared =
+    matrix === undefined
+      ? PLANS
+      : Object.keys(matrix)
+          .map(readPlan)
+          .filter((p) => p !== undefined)
+  return compared.some((plan) => prices[plan] !== undefined && !(complimentary && plan === current))
+}
+
+/**
  * The plans compared, `current` highlighted: the published matrix when there is one, the
  * built-in tables otherwise (see the module note).
  *
@@ -321,20 +384,22 @@ function matrixCards(columns: readonly MatrixColumn[]): TemplateResult {
  * @param matrix the published matrix — fetched, or the cache's last good answer
  * @param complimentary the account's plan is an operator's grant (#432): its price row then
  *   says "Complimentary" instead of what the plan costs
+ * @param prices the offer's Price for each plan on sale (#493), stated in the price row
  */
 export function renderPlanComparison(
   current: Plan,
   matrix?: PlanMatrix,
   complimentary = false,
+  prices: PlanPrices = {},
 ): TemplateResult {
   if (matrix !== undefined) {
-    const columns = matrixColumns(matrix, current, complimentary)
+    const columns = matrixColumns(matrix, current, complimentary, prices)
     return html`${matrixTable(columns)}${matrixCards(columns)}`
   }
   // Two variables compared, never a tier literal (ADR 0009).
   const isCurrent = (plan: Plan): boolean => plan === current
   const isGranted = (plan: Plan): boolean => complimentary && isCurrent(plan)
-  return html`${comparisonTable(isCurrent, isGranted)}${comparisonCards(isCurrent, isGranted)}`
+  return html`${comparisonTable(isCurrent, isGranted, prices)}${comparisonCards(isCurrent, isGranted, prices)}`
 }
 
 /**

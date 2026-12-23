@@ -173,9 +173,21 @@ describe('amountText', () => {
     ['euros in German', 900, 'eur', '9,00 €'],
     ['yen, which has no minor unit', 900, 'jpy', '¥900'],
     ['dinars, which have three', 9500, 'kwd', 'KWD 9.500'],
+    // #493: these show no decimals, but Stripe still sends them ×100. Scaled by `Intl`'s
+    // fraction digits, they came out 100 times too high.
+    ['forints, which Stripe sends ×100', 50000, 'huf', 'HUF 500'],
+    ['krónur, which Stripe sends ×100', 500, 'isk', 'ISK 5'],
+    ['shillings, which Stripe sends ×100', 370000, 'ugx', 'UGX 3,700'],
+    // Not a whole unit: the fraction shows, though `Intl` shows none for these (#513 review).
+    ['forints and fillér', 150050, 'huf', 'HUF 1,500.50'],
+    ['lek and qindarka', 4950, 'all', 'ALL 49.50'],
   ])('writes %s', (label, amount, currency, expected) => {
     const locale = label.endsWith('German') ? 'de' : 'en'
     expect(amountText({ amount, currency }, locale)).toBe(expected)
+  })
+
+  it('shows a currency this browser cannot format as sent, marked as minor units', () => {
+    expect(amountText({ amount: 900, currency: 'x!' }, 'en')).toBe('900 X! (minor units)')
   })
 })
 

@@ -2507,8 +2507,10 @@ paths:
         The plans `POST /billing/checkout` accepts: those the deployment has a
         Stripe price for,
 
-        in plan order. A 404 (no billing configured) means nothing is for sale
-        here.
+        in plan order, each with the Price Checkout sells for it (`offers`,
+        #200). A 404 (no billing
+
+        configured) means nothing is for sale here.
       responses:
         '200':
           description: The plans on sale
@@ -5038,6 +5040,7 @@ components:
       type: object
       required:
         - plans
+        - offers
       properties:
         plans:
           type: array
@@ -5047,6 +5050,76 @@ components:
             enum:
               - home
               - pro
+        offers:
+          type: array
+          description: >-
+            One entry per plan in `plans`, in the same order, with the Stripe
+            Price Checkout sells for it (#200), read from Stripe at startup. The
+            configured Prices are USD and VAT-inclusive (#214); a customer pays
+            in their local currency, converted by Adaptive Pricing at Checkout,
+            so the local amount is known only there.
+          items:
+            $ref: '#/components/schemas/BillingPlanOffer'
+    BillingPlanOffer:
+      type: object
+      additionalProperties: false
+      required:
+        - plan
+        - price
+      properties:
+        plan:
+          type: string
+          enum:
+            - home
+            - pro
+        price:
+          $ref: '#/components/schemas/BillingPrice'
+    BillingPrice:
+      type: object
+      additionalProperties: false
+      description: A Stripe Price (docs.stripe.com/api/prices/object) as Checkout sells it.
+      required:
+        - amount
+        - currency
+        - interval
+        - intervalCount
+        - taxBehavior
+      properties:
+        amount:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            Per billing period, in the currency's smallest unit (499 is 4.99
+            EUR); Stripe's `unit_amount`.
+        currency:
+          type: string
+          pattern: ^[a-z]{3}$
+          description: >-
+            The Price's base currency, ISO 4217, lower case, as Stripe writes it
+            (`usd`). Local-currency amounts are not listed.
+        interval:
+          type: string
+          enum:
+            - day
+            - week
+            - month
+            - year
+        intervalCount:
+          type: integer
+          minimum: 1
+          description: How many intervals one billing period lasts.
+        taxBehavior:
+          type: string
+          enum:
+            - inclusive
+            - exclusive
+            - unspecified
+          description: >-
+            `inclusive`: VAT is in `amount`. `exclusive`: VAT is added at
+            Checkout. `unspecified`: the price says nothing; Stripe then adds
+            tax on top unless the Stripe account's tax settings include it in
+            prices.
     BillingSession:
       type: object
       required:

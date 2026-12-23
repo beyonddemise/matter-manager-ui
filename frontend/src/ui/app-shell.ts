@@ -11,6 +11,7 @@ import {
   BILLING_RETURN_KEYS,
   type BillingActions,
   type BillingApi,
+  type BillingOffer,
   type BillingReturn,
   billingReturnOf,
   billingReturnText,
@@ -483,11 +484,12 @@ export class AppShell extends LitElement implements ViewHost {
   /** Fetches the matrix; injected by tests, the real API otherwise. */
   declare plans?: PlansApi
   /**
-   * The plans this deployment sells through Stripe (#263): the cache's answer, then the server's
-   * once signed in. `undefined` until heard; empty when the deployment has no Stripe (a 404),
-   * which leaves the header's Upgrade and the account page as they were before billing.
+   * What this deployment sells through Stripe (#263), and each plan's price (#493): the cache's
+   * answer, then the server's once signed in. `undefined` until heard; no plans when the
+   * deployment has no Stripe (a 404), which leaves the header's Upgrade and the account page as
+   * they were before billing.
    */
-  declare billingOffer: readonly Plan[] | undefined
+  declare billingOffer: BillingOffer | undefined
   /**
    * How the browser came back from Stripe's Checkout (`#/account?checkout=…`) or a Portal
    * plan-change flow (`#/account?change=…`, #433), while the account page it came back to stays
@@ -896,8 +898,8 @@ export class AppShell extends LitElement implements ViewHost {
         resolveBillingOffer(
           this.billing ?? billingClient(),
           (this.projectStore ?? localProjectDefaults).cache(),
-          (plans) => {
-            this.billingOffer = plans
+          (offer) => {
+            this.billingOffer = offer
           },
         ),
       )
@@ -965,7 +967,7 @@ export class AppShell extends LitElement implements ViewHost {
    */
   private subscribes(): boolean {
     if (this.session !== 'signed-in' && this.session !== 'offline-held') return false
-    return plansForSale(this.upgradeFacts().plan, this.billingOffer ?? []).length > 0
+    return plansForSale(this.upgradeFacts().plan, this.billingOffer?.plans ?? []).length > 0
   }
 
   /**
@@ -1769,7 +1771,8 @@ export class AppShell extends LitElement implements ViewHost {
       .loadPlans=${this.loadAccountPlans}
       .online=${this.online}
       .session=${this.session}
-      .offer=${this.billingOffer}
+      .offer=${this.billingOffer?.plans}
+      .prices=${this.billingOffer?.prices}
       .billing=${this.projects.facts?.billing}
       .accountState=${this.projects.facts?.accountState}
       .billingActions=${this.billingActions}

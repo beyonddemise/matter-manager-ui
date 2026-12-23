@@ -24,6 +24,7 @@
 import { msg } from '@lit/localize'
 import type { LocalCache } from '../data/index.js'
 import { isWaitlistPlan, type Plan, readPlan } from '../domain/plan.js'
+import { type BillingPrice, type PlanPrices, readPlanPrices } from './billing-price.js'
 import { accessToken } from './tokens.js'
 
 /** Stripe's subscription status, as the contract's `Billing.status` enumerates it. */
@@ -256,10 +257,18 @@ export function billingReturnOf(query: URLSearchParams): BillingReturn | undefin
   return undefined
 }
 
+/** What a deployment sells (`BillingOffer`): its plans, and what each costs when it says (#493). */
+export interface BillingOffer {
+  /** The plans `POST /billing/checkout` accepts, in plan order. */
+  readonly plans: readonly Plan[]
+  /** The Price Checkout sells each plan for; none from an older server, which sends no `offers`. */
+  readonly prices: PlanPrices
+}
+
 /** What `GET /billing` came to. */
 export type OfferOutcome =
-  /** The plans `POST /billing/checkout` accepts, in plan order. */
-  | { readonly kind: 'offer'; readonly plans: readonly Plan[] }
+  /** What is on sale, and its prices. */
+  | ({ readonly kind: 'offer' } & BillingOffer)
   /** 404: the deployment has no Stripe, so nothing is for sale. */
   | { readonly kind: 'none' }
   /** Signed out, offline, or any other answer: the server could not say. */
@@ -455,8 +464,8 @@ export function billingApi(baseUrl: string, fetchImpl: typeof fetch = fetch): Bi
       } catch {
         return { kind: 'unknown' }
       }
-      const plans = offeredPlans(parsed)
-      return plans === undefined ? { kind: 'unknown' } : { kind: 'offer', plans }
+      const offer = offerOf(parsed)
+      return offer === undefined ? { kind: 'unknown' } : { kind: 'offer', ...offer }
     },
     checkout: (plan) =>
       start(
@@ -510,6 +519,38 @@ function offeredPlans(body: unknown): readonly Plan[] | undefined {
 }
 
 /**
+ * The offer in a `BillingOffer` body, or in a cached one: its plans, and the prices it gives for
+ * them. A price for a plan that is not on sale is left out, since nothing could buy it; a body
+ * without `offers` (an older server, an older cache) is on sale with no prices shown.
+ */
+function offerOf(body: unknown): BillingOffer | undefined {
+  const plans = offeredPlans(body)
+  if (plans === undefined) return undefined
+  const listed = readPlanPrices((body as Record<string, unknown>).offers)
+  const prices: Partial<Record<Plan, BillingPrice>> = {}
+  for (const plan of plans) {
+    const price = listed[plan]
+    if (price !== undefined) prices[plan] = price
+  }
+  return { plans, prices }
+}
+
+/** An offer as the cache keeps it: the contract's own shape, so `offerOf` reads both. */
+function cachedOffer(offer: BillingOffer, fetchedAt: string) {
+  return {
+    plans: offer.plans,
+    offers: offer.plans.flatMap((plan) => {
+      const price = offer.prices[plan]
+      return price === undefined ? [] : [{ plan, price }]
+    }),
+    fetchedAt,
+  }
+}
+
+/** A deployment without Stripe: nothing for sale, so nothing priced. */
+const NOTHING_ON_SALE: BillingOffer = { plans: [], prices: {} }
+
+/**
  * Loads the offer, preferring the cache and correcting it from the server: the
  * `resolvePlanMatrix` ladder. A 404 is cached as an empty offer, so a deployment that drops
  * Stripe stops offering it on every device that hears so; signed out or offline, the cached
@@ -517,18 +558,19 @@ function offeredPlans(body: unknown): readonly Plan[] | undefined {
  * needs no sign-out guard.
  *
  * Never throws. `onOffer` fires up to twice, cached then corrected, never with the same answer
- * twice, and not at all when neither cache nor server has one.
+ * twice, and not at all when neither cache nor server has one. A change of price alone is a
+ * different answer: the page must not keep showing the amount it was shown before.
  */
 export async function resolveBillingOffer(
   api: BillingApi,
   cache: LocalCache,
-  onOffer: (plans: readonly Plan[]) => void,
+  onOffer: (offer: BillingOffer) => void,
   now: () => string = () => new Date().toISOString(),
 ): Promise<void> {
-  let cached: readonly Plan[] | undefined
+  let cached: BillingOffer | undefined
   try {
     const stored = await cache.readBillingOffer()
-    cached = stored === undefined ? undefined : offeredPlans(stored)
+    cached = stored === undefined ? undefined : offerOf(stored)
   } catch {
     cached = undefined
   }
@@ -536,8 +578,9 @@ export async function resolveBillingOffer(
 
   const outcome = await api.offer()
   if (outcome.kind === 'unknown') return
-  const fresh = outcome.kind === 'offer' ? outcome.plans : []
-  await cache.writeBillingOffer({ plans: fresh, fetchedAt: now() }).catch(() => {
+  const fresh: BillingOffer =
+    outcome.kind === 'offer' ? { plans: outcome.plans, prices: outcome.prices } : NOTHING_ON_SALE
+  await cache.writeBillingOffer(cachedOffer(fresh, now())).catch(() => {
     // A cache that refuses the write still leaves this session's page correct.
   })
   if (JSON.stringify(fresh) !== JSON.stringify(cached)) onOffer(fresh)

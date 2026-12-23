@@ -83,3 +83,19 @@ What this record set out to protect held: the provider arrived as a new route gr
 with the entitlement call sites untouched. Amounts are not in the app: the published plan matrix
 (ADR 0020) and Checkout state them, so a price change needs no release. The contract is the
 `billing` tag in `openapi.yaml`; the backend half is matter-manager-backend#60.
+
+## Update 2026-12-23: the app states the price Stripe sells (#493)
+
+"Amounts are not in the app" no longer holds. German price rules (PAngV) ask for the price, the
+period it pays for and whether VAT is included wherever a purchase is offered, and the plan matrix's
+price row is operator copy linked to no Stripe Price. `GET /billing` now lists, with each plan on
+sale, the Price Checkout sells it for (`offers`, backend #200), read from Stripe at startup. The
+account page states it under Subscribe and Upgrade and in the comparison's price row, over the
+matrix's text, and the interval comes from the Price rather than an assumed month.
+
+Two things still hold. A price change still needs no release: the amount is Stripe's, read at
+startup, never a constant here. And Checkout remains where the amount is final: the configured
+Prices are USD and VAT-inclusive, and Adaptive Pricing converts them into the customer's currency
+there, so the page says Checkout may show the price converted. Amounts are scaled by Stripe's own
+minor-unit table, the admin console's, rather than `Intl`'s fraction digits, which differ for HUF,
+ISK and UGX.

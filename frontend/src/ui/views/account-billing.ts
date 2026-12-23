@@ -48,6 +48,7 @@ import {
   type SessionOutcome,
   type UndoOutcome,
 } from '../billing.js'
+import { type PlanPrices, priceText } from '../billing-price.js'
 import { getLocale } from '../i18n/localization.js'
 import { type PlanAction, planActions } from '../plan-actions.js'
 import type { SessionState } from '../session.js'
@@ -134,6 +135,8 @@ export interface BillingState {
   readonly plan: Plan
   /** The plans the deployment sells; `undefined` until heard, empty when it sells nothing. */
   readonly offer: readonly Plan[] | undefined
+  /** What each plan on sale costs (#493); none from an older server, which shows no amounts. */
+  readonly prices?: PlanPrices | undefined
   /** The Stripe subscription, from the cached profile. */
   readonly billing: Billing | undefined
   readonly session: SessionState | undefined
@@ -268,6 +271,10 @@ function headlineText(account: Account): string {
  *   after it.
  * - **Changing:** that nothing more is paid for the current plan; and, when the new plan is
  *   paid, its price from the day of the change (`nextPayment` is then the new plan's).
+ *
+ * why no period: `nextPayment` has none in the contract, and today's offer is no stand-in. The
+ * subscription can be on an older Price than the one on sale, and a period taken from the offer
+ * could misstate it (#513 review). Before #493 this said "per month", always.
  */
 function paymentText(account: Account): string | undefined {
   const payment = account.nextPayment
@@ -275,8 +282,9 @@ function paymentText(account: Account): string | undefined {
     if (account.freeUntil !== undefined) {
       const until = utcDayText(account.freeUntil)
       if (payment === undefined) return msg(str`Free until ${until}`)
+      // The amount alone: see the note on `paymentText`.
       const amount = amountText(payment)
-      return msg(str`Free until ${until}, then ${amount} per month`)
+      return msg(str`Free until ${until}, then ${amount}`)
     }
     return payment === undefined ? undefined : nextPaymentText(payment)
   }
@@ -285,7 +293,7 @@ function paymentText(account: Account): string | undefined {
   if (payment === undefined) return msg(str`No further payment for ${plan}.`)
   const from = day(payment.at)
   const amount = amountText(payment)
-  return msg(str`No further payment for ${plan}. From ${from}: ${amount} per month.`)
+  return msg(str`No further payment for ${plan}. From ${from}: ${amount}.`)
 }
 
 /**
@@ -364,6 +372,8 @@ function returnNote(back: BillingReturn): TemplateResult {
 /** What the page shows for an action, and which press it answers to. */
 interface ActionView {
   readonly label: string
+  /** What the plan the action buys costs (#493), when the offer says: Subscribe and Upgrade. */
+  readonly price?: string | undefined
   /** The request the press starts, as {@link BillingState.pending} marks it. */
   readonly pending: BillingPending
   /** The attribute the button carries, for the page's own focus and for tests. */
@@ -379,15 +389,22 @@ interface ActionView {
 
 /**
  * How each action reads and what it calls. `stated` is whether the backend sent a state: the
- * older page keeps its own words ("Subscribe to", "Manage billing").
+ * older page keeps its own words ("Subscribe to", "Manage billing"). `prices` are the offer's:
+ * the actions that buy a plan state what it costs (#493).
  */
-function actionView(action: PlanAction, stated: boolean): ActionView {
+function actionView(action: PlanAction, stated: boolean, prices: PlanPrices): ActionView {
+  /** The plan's price in words, when the offer gives one. */
+  const priceOf = (plan: Plan): string | undefined => {
+    const price = prices[plan]
+    return price === undefined ? undefined : priceText(price)
+  }
   switch (action.kind) {
     case 'subscribe':
       return {
         label: stated
           ? msg(str`Upgrade to ${planName(action.plan)}`)
           : msg(str`Subscribe to ${planName(action.plan)}`),
+        price: priceOf(action.plan),
         pending: action.plan,
         attribute: 'data-subscribe',
         value: action.plan,
@@ -397,6 +414,7 @@ function actionView(action: PlanAction, stated: boolean): ActionView {
     case 'upgrade':
       return {
         label: msg(str`Upgrade to ${planName(action.plan)}`),
+        price: priceOf(action.plan),
         pending: action.plan,
         attribute: 'data-change',
         value: action.plan,
@@ -444,6 +462,36 @@ function actionView(action: PlanAction, stated: boolean): ActionView {
 }
 
 /**
+ * Whether {@link renderBilling} states a price: an action that buys a plan the offer prices.
+ * The Plan card says Checkout may convert it ({@link renderPriceNote}).
+ */
+export function billingShowsPrices(state: BillingState): boolean {
+  if (!knownAccount(state.session)) return false
+  const prices = state.prices ?? {}
+  return planActions({
+    plan: state.plan,
+    offer: state.offer,
+    billing: state.billing,
+    account: state.account,
+  }).some(
+    (action) =>
+      (action.kind === 'subscribe' || action.kind === 'upgrade') &&
+      prices[action.plan] !== undefined,
+  )
+}
+
+/**
+ * The note under any price the Plan card states (#493): the Price is in the deployment's
+ * currency, and Stripe's Adaptive Pricing may convert it at Checkout. One note for the card, so
+ * it also stands under a price only the comparison shows, as a complimentary account sees.
+ */
+export function renderPriceNote(): TemplateResult {
+  return html`<p data-price-note class="wa-caption-m">
+    ${msg('Checkout may show the price converted into your currency.')}
+  </p>`
+}
+
+/**
  * The billing part of the account page's Plan card, or nothing on a deployment that sells
  * nothing to an account without a subscription.
  *
@@ -461,7 +509,7 @@ export function renderBilling(
   const planned = known
     ? planActions({ plan: state.plan, offer: state.offer, billing, account: state.account })
     : []
-  const actions = planned.map((action) => actionView(action, stated))
+  const actions = planned.map((action) => actionView(action, stated, state.prices ?? {}))
   // The payment warning names the portal's button as it reads here.
   const portal = portalLabel(
     stated,
@@ -492,7 +540,7 @@ export function renderBilling(
     // One marking attribute per kind; Lit drops an attribute bound to `nothing`.
     const mark = (name: ActionView['attribute']) =>
       action.attribute === name ? action.value : nothing
-    return html`<wa-button
+    const button = html`<wa-button
       data-subscribe=${mark('data-subscribe')}
       data-change=${mark('data-change')}
       data-keep-plan=${mark('data-keep-plan')}
@@ -505,7 +553,16 @@ export function renderBilling(
     >
       ${action.label}
     </wa-button>`
+    // why under the button, not in it: a label and a full price ("$99.00 / year incl. VAT") do
+    // not fit one button at phone width. Read straight after the button, it still belongs to it.
+    return action.price === undefined
+      ? button
+      : html`<div class="wa-stack wa-gap-3xs">
+          ${button}
+          <span class="wa-caption-m" data-price=${action.value}>${action.price}</span>
+        </div>`
   })
+
   const offline =
     actions.length > 0 && !state.online
       ? html`<p data-billing-offline data-note>${msg('Needs a connection')}</p>`
@@ -524,7 +581,7 @@ export function renderBilling(
           : html`${dates(billing)}${planChange(planChangeOf(undefined, billing))}${paymentProblem(billing, portal)}`
     }
     <div data-billing-status role="status" class="wa-stack wa-gap-s">${problem}</div>
-    ${actions.length > 0 ? html`<div class="wa-cluster wa-gap-s">${buttons}</div>` : nothing}
+    ${actions.length > 0 ? html`<div class="wa-cluster wa-gap-s wa-align-items-start">${buttons}</div>` : nothing}
     ${offline}
   </div>`
 }

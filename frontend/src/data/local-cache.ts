@@ -105,6 +105,8 @@ export const PLAN_MATRIX_ID = 'cache:plans'
  */
 export interface CachedBillingOffer {
   readonly plans: unknown
+  /** Each plan's Price (#493), as `GET /billing` lists them; absent in what an older build kept. */
+  readonly offers?: unknown
   /** When it was fetched, ISO-8601. */
   readonly fetchedAt: string
 }

@@ -14,6 +14,7 @@ import type {
   SessionOutcome,
   UndoOutcome,
 } from '../../src/ui/billing.js'
+import type { BillingPrice, PlanPrices } from '../../src/ui/billing-price.js'
 import { activateLocale } from '../../src/ui/i18n/localization.js'
 import type { PlanMatrix } from '../../src/ui/plans.js'
 import type { SessionState } from '../../src/ui/session.js'
@@ -70,6 +71,7 @@ interface Options {
   readonly billingReturn?: BillingReturn
   readonly accountState?: Account
   readonly matrix?: PlanMatrix
+  readonly prices?: PlanPrices
 }
 
 async function account(options: Options = {}) {
@@ -80,6 +82,7 @@ async function account(options: Options = {}) {
     email="ada@example.org"
     plan=${options.plan ?? 'free'}
     .offer=${options.offer}
+    .prices=${options.prices}
     .billing=${options.billing}
     .billingActions=${options.actions ?? actions()}
     .redirect=${redirect}
@@ -562,6 +565,16 @@ describe('the account state (#432)', () => {
     pro: { Projects: 'Unlimited*', Price: '€19 per month' },
   }
 
+  /** What the deployment sells them for (#493): monthly, VAT included. */
+  const MONTHLY: BillingPrice = {
+    amount: 900,
+    currency: 'eur',
+    interval: 'month',
+    intervalCount: 1,
+    taxBehavior: 'inclusive',
+  }
+  const PRICES: PlanPrices = { home: MONTHLY, pro: { ...MONTHLY, amount: 1900 } }
+
   interface Scenario {
     readonly name: string
     readonly plan: Plan
@@ -577,7 +590,7 @@ describe('the account state (#432)', () => {
     readonly manages: boolean
     /** Whether the plan-change warning shows. */
     readonly warns: boolean
-    /** What the comparison's price row says in the account's own column. */
+    /** What the comparison's price row says in the account's own column: the Price (#493). */
     readonly price: string
   }
 
@@ -606,7 +619,7 @@ describe('the account state (#432)', () => {
       buys: [],
       manages: true,
       warns: false,
-      price: '€9 per month',
+      price: '€9.00 / month incl. VAT',
     },
     {
       name: 'changing',
@@ -624,13 +637,13 @@ describe('the account state (#432)', () => {
         `Pro bis ${shownDay(AT, 'de')}, danach Home`,
       ],
       payment: [
-        `No further payment for Pro. From ${shownDay(AT)}: €9.00 per month.`,
-        `Für Pro fällt keine weitere Zahlung an. Ab ${shownDay(AT, 'de')}: 9,00 € pro Monat.`,
+        `No further payment for Pro. From ${shownDay(AT)}: €9.00.`,
+        `Für Pro fällt keine weitere Zahlung an. Ab ${shownDay(AT, 'de')}: 9,00 €.`,
       ],
       buys: [],
       manages: true,
       warns: true,
-      price: '€19 per month',
+      price: '€19.00 / month incl. VAT',
     },
     {
       name: 'a cancellation',
@@ -650,7 +663,7 @@ describe('the account state (#432)', () => {
       buys: [],
       manages: true,
       warns: true,
-      price: '€9 per month',
+      price: '€9.00 / month incl. VAT',
     },
     {
       name: 'free extension',
@@ -665,14 +678,11 @@ describe('the account state (#432)', () => {
       billing: { ...ACTIVE, status: 'trialing' },
       headline: ['Home', 'Home'],
       // A UTC day, so the same words in every time zone.
-      payment: [
-        'Free until Apr 30, 2027, then €9.00 per month',
-        'Kostenlos bis 30.04.2027, danach 9,00 € pro Monat',
-      ],
+      payment: ['Free until Apr 30, 2027, then €9.00', 'Kostenlos bis 30.04.2027, danach 9,00 €'],
       buys: [],
       manages: true,
       warns: false,
-      price: '€9 per month',
+      price: '€9.00 / month incl. VAT',
     },
     {
       name: 'a cancellation during a free extension',
@@ -692,7 +702,7 @@ describe('the account state (#432)', () => {
       buys: [],
       manages: true,
       warns: true,
-      price: '€19 per month',
+      price: '€19.00 / month incl. VAT',
     },
     {
       name: 'complimentary',
@@ -731,6 +741,7 @@ describe('the account state (#432)', () => {
     account({
       plan: scenario.plan,
       offer: ['home', 'pro'],
+      prices: PRICES,
       accountState: scenario.accountState,
       matrix: MATRIX,
       ...(scenario.billing === undefined ? {} : { billing: scenario.billing }),
@@ -1129,5 +1140,162 @@ describe('changing the plan (#433)', () => {
         'Eine Änderung Ihres Tarifs ist bereits geplant. Klicken Sie zuerst auf „Home behalten“ und wählen Sie dann erneut.',
       )
     })
+  })
+})
+
+describe('prices (#493)', () => {
+  const MONTHLY: BillingPrice = {
+    amount: 499,
+    currency: 'eur',
+    interval: 'month',
+    intervalCount: 1,
+    taxBehavior: 'inclusive',
+  }
+  const YEARLY: BillingPrice = { ...MONTHLY, amount: 4900, interval: 'year' }
+  const PRICES: PlanPrices = { home: MONTHLY, pro: YEARLY }
+  const AT = '2027-01-14T12:00:00Z'
+
+  const priceOf = (el: Element, plan: Plan) => text(el.querySelector(`[data-price="${plan}"]`))
+
+  it('states each plan’s price, its period and VAT under its Subscribe button', async () => {
+    const { el } = await account({ plan: 'free', offer: ['home', 'pro'], prices: PRICES })
+    expect(priceOf(el, 'home')).toBe('€4.99 / month incl. VAT')
+    expect(priceOf(el, 'pro')).toBe('€49.00 / year incl. VAT')
+    // The button still reads as the action alone: the price is beside it, not in it.
+    expect(buttons(el, '[data-subscribe]').map(text)).toEqual([
+      'Subscribe to Home',
+      'Subscribe to Pro',
+    ])
+    expect(text(el.querySelector('[data-price-note]'))).toBe(
+      'Checkout may show the price converted into your currency.',
+    )
+  })
+
+  it('states them the German way', async () => {
+    await activateLocale('de')
+    const { el } = await account({ plan: 'free', offer: ['home', 'pro'], prices: PRICES })
+    expect(priceOf(el, 'home')).toBe('4,99 € / Monat inkl. MwSt.')
+    expect(priceOf(el, 'pro')).toBe('49,00 € / Jahr inkl. MwSt.')
+    expect(text(el.querySelector('[data-price-note]'))).toBe(
+      'Beim Bezahlen kann der Preis in Ihre Währung umgerechnet angezeigt werden.',
+    )
+  })
+
+  it('states the price of the plan an upgrade moves to', async () => {
+    const { el } = await account({
+      plan: 'home',
+      offer: ['home', 'pro'],
+      prices: PRICES,
+      billing: { status: 'active', currentPeriodEnd: AT, cancelAtPeriodEnd: false },
+      accountState: {
+        state: 'renewing',
+        plan: 'home',
+        nextPayment: { amount: 499, currency: 'eur', at: AT },
+        periodEnd: AT,
+      },
+    })
+    expect(el.querySelector('wa-button[data-change="pro"]')).not.toBeNull()
+    expect(priceOf(el, 'pro')).toBe('€49.00 / year incl. VAT')
+    // The plan already paid for is not offered, so not priced.
+    expect(el.querySelector('[data-price="home"]')).toBeNull()
+  })
+
+  // A complimentary account is offered nothing to buy, but the comparison still prices the
+  // other plans: the note goes with any amount the card shows (#513 review).
+  it('says Checkout may convert a price the comparison alone shows', async () => {
+    const { el } = await account({
+      plan: 'pro',
+      offer: ['home', 'pro'],
+      prices: PRICES,
+      accountState: { state: 'complimentary', plan: 'pro' },
+      matrix: { free: { Price: 'Free forever' }, home: { Price: 'x' }, pro: { Price: 'y' } },
+    })
+    await waitUntil(() => el.querySelector('[data-plan-table]') !== null, 'no comparison')
+    expect(el.querySelector('[data-subscribe], [data-change]')).toBeNull()
+    expect(text(el.querySelector('[data-price-note]'))).toBe(
+      'Checkout may show the price converted into your currency.',
+    )
+  })
+
+  it('states no amount where an older server gives no prices, and so no currency note', async () => {
+    const { el } = await account({ plan: 'free', offer: ['home', 'pro'] })
+    expect(buttons(el, '[data-subscribe]')).toHaveLength(2)
+    expect(el.querySelector('[data-price], [data-price-note]')).toBeNull()
+  })
+
+  it('leaves a payment’s period unsaid when no Price says it, rather than assuming a month', async () => {
+    const { el } = await account({
+      plan: 'home',
+      offer: ['home', 'pro'],
+      billing: { status: 'trialing', currentPeriodEnd: AT, cancelAtPeriodEnd: false },
+      accountState: {
+        state: 'renewing',
+        plan: 'home',
+        freeUntil: '2027-04-30',
+        nextPayment: { amount: 900, currency: 'eur', at: '2027-04-30T00:00:00Z' },
+        periodEnd: '2027-04-30T00:00:00Z',
+      },
+    })
+    expect(text(el.querySelector('[data-account-payment]'))).toBe(
+      'Free until Apr 30, 2027, then €9.00',
+    )
+  })
+
+  it('states the Price in the built-in comparison too, and still says a granted plan is', async () => {
+    const el = await fixture(
+      html`<div>${renderPlanComparison('pro', undefined, true, PRICES)}</div>`,
+    )
+    const cell = (plan: Plan) =>
+      text(el.querySelector(`[data-plan-table] [data-row="price"] [data-plan="${plan}"]`))
+    expect(cell('free')).toBe('Free')
+    expect(cell('home')).toBe('€4.99 / month incl. VAT')
+    expect(cell('pro')).toBe('Complimentary')
+  })
+
+  // The next payment can be on an older Price than today's offer, and the contract's
+  // `nextPayment` has no period: the offer's would be a guess (#513 review).
+  it('states a payment’s amount alone, even when today’s offer prices the plan', async () => {
+    const { el } = await account({
+      plan: 'pro',
+      offer: ['home', 'pro'],
+      prices: PRICES,
+      billing: { status: 'trialing', currentPeriodEnd: AT, cancelAtPeriodEnd: false },
+      accountState: {
+        state: 'renewing',
+        plan: 'pro',
+        freeUntil: '2027-04-30',
+        nextPayment: { amount: 4900, currency: 'eur', at: '2027-04-30T00:00:00Z' },
+        periodEnd: '2027-04-30T00:00:00Z',
+      },
+    })
+    expect(text(el.querySelector('[data-account-payment]'))).toBe(
+      'Free until Apr 30, 2027, then €49.00',
+    )
+  })
+
+  // One price row, aligned: a column without one joins the label another column already uses.
+  it('fills a missing price cell under the label the matrix already uses', async () => {
+    const el = await fixture(
+      html`<div>${renderPlanComparison('free', { home: { Projects: 3 }, pro: { price: 'old' } }, false, PRICES)}</div>`,
+    )
+    const rows = [...el.querySelectorAll('[data-plan-table] tbody tr')].map((row) =>
+      row.getAttribute('data-row'),
+    )
+    expect(rows).toEqual(['Projects', 'price'])
+    const cell = (plan: Plan) =>
+      text(el.querySelector(`[data-plan-table] [data-row="price"] [data-plan="${plan}"]`))
+    expect(cell('home')).toBe('€4.99 / month incl. VAT')
+    expect(cell('pro')).toBe('€49.00 / year incl. VAT')
+  })
+
+  it('adds a price row to a published matrix that has none', async () => {
+    const el = await fixture(
+      html`<div>${renderPlanComparison('free', { free: { Projects: 1 }, home: { Projects: 3 }, pro: { Projects: 'Unlimited' } }, false, PRICES)}</div>`,
+    )
+    const cell = (plan: Plan) =>
+      text(el.querySelector(`[data-plan-table] [data-row="Price"] [data-plan="${plan}"]`))
+    expect(cell('free')).toBe('')
+    expect(cell('home')).toBe('€4.99 / month incl. VAT')
+    expect(cell('pro')).toBe('€49.00 / year incl. VAT')
   })
 })
