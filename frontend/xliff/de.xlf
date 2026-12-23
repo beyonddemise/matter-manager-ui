@@ -2844,6 +2844,10 @@
   <source>I understand</source>
   <target>Verstanden</target>
 </trans-unit>
+<trans-unit id="s3f53fca347b6edb5">
+  <source>Checking…</source>
+  <target>Wird geprüft…</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

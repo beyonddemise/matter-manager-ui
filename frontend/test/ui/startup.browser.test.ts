@@ -69,6 +69,8 @@ interface Mount {
   tokenReads?: (() => Promise<string | undefined>)[]
   /** How long startup waits for this device's facts; the shell's own limit otherwise. */
   storageOpenTimeoutMs?: number
+  /** How long startup waits before saying it is checking; the shell's own delay otherwise. */
+  startupStatusDelayMs?: number
   /** The storage screen's Reload; a no-op otherwise, so no test reloads the test browser. */
   reloadPage?: () => void
 }
@@ -119,6 +121,7 @@ async function mount(options: Mount) {
       .listProjects=${async () => []}
       .projectStore=${store}
       .storageOpenTimeoutMs=${options.storageOpenTimeoutMs}
+      .startupStatusDelayMs=${options.startupStatusDelayMs}
       .reloadPage=${options.reloadPage ?? (() => {})}
     ></app-shell>
   `)) as HTMLElement & { updateComplete: Promise<unknown> }
@@ -571,6 +574,46 @@ describe('a browser whose storage never answers (#480)', () => {
     expect(element.querySelector('wa-page')).toBeNull()
     expect(element.querySelector('[data-sign-out]')).toBeNull()
     expect(probes).not.toHaveBeenCalled()
+  })
+})
+
+describe('the wait before startup has decided', () => {
+  const never = () => new Promise<undefined>(() => {})
+  /** The wait's status region: an id the owner styles, kept stable. */
+  const status = (element: Element) => element.querySelector<HTMLElement>('#startup-checking')
+  const words = (element: Element) => status(element)?.textContent?.trim() ?? ''
+
+  it('says it is checking once the wait passes the delay, in a status region already there', async () => {
+    const before = document.querySelectorAll('app-shell').length
+    // Not awaited: mounting waits for the first boot, which ends only at the storage limit.
+    const mounting = mount({
+      tokenReads: [never],
+      startupStatusDelayMs: 100,
+      storageOpenTimeoutMs: 1500,
+    })
+    await waitUntil(() => document.querySelectorAll('app-shell').length > before, 'never mounted')
+    const element = [...document.querySelectorAll('app-shell')].at(-1) as HTMLElement
+
+    // Rendered empty first: a live region that appears together with its words is not announced.
+    await waitUntil(() => status(element) !== null, 'no status region while waiting')
+    expect(status(element)?.getAttribute('role')).toBe('status')
+    expect(words(element)).toBe('')
+
+    await waitUntil(() => words(element) === 'Checking…', 'never said it was checking')
+    expect(status(element)?.tagName).toBe('DIV')
+
+    await mounting
+    await waitFor(element, 'storage-blocked')
+    expect(status(element)).toBeNull()
+  })
+
+  it('says nothing while a quick start decides, and the delay passing later changes nothing', async () => {
+    const { element } = await mount({ outcome: { kind: 'signed-out' }, startupStatusDelayMs: 100 })
+    await waitFor(element, 'sign-in')
+    await new Promise((resolve) => setTimeout(resolve, 250))
+
+    expect(status(element)).toBeNull()
+    expect(element.textContent).not.toContain('Checking…')
   })
 })
 
