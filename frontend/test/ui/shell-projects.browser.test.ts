@@ -4458,11 +4458,28 @@ describe('plan changes (#433)', () => {
     const first = shell.rereadProfile()
     await waitUntil(() => calls === 1, 'the first reread never asked')
     await shell.rereadProfile()
+    // Hold the skipped reread's own refresh, to see that it waits for it to finish.
+    let releaseRefresh = () => {}
+    const real = refresh.getMockImplementation() ?? shell.projects.refresh.bind(shell.projects)
+    refresh.mockImplementationOnce(async (silent) => {
+      await new Promise<void>((resolve) => {
+        releaseRefresh = resolve
+      })
+      return real(silent)
+    })
+    let settled = false
+    void first.then(() => {
+      settled = true
+    })
     const afterSecond = refresh.mock.calls.length
     answerFirst()
-    await first
+    await waitUntil(() => refresh.mock.calls.length === afterSecond + 1, 'never read the facts')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(settled).toBe(false)
 
-    expect(refresh.mock.calls.length).toBe(afterSecond + 1)
+    releaseRefresh()
+    await first
+    expect(settled).toBe(true)
   })
 
   it('does not hold a reread behind an earlier one that never answers (#500)', async () => {

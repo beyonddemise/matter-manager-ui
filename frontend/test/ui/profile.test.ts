@@ -227,6 +227,28 @@ describe('resolving the locale to render with', () => {
     expect(onCached).not.toHaveBeenCalled()
   })
 
+  it('applies "auto" when the answer that won set the locale back to automatic (#501)', async () => {
+    // `auto` is cached as no locale at all; that still means "follow the browser", not "unknown".
+    const { cache } = fakeCache({ sub: 'google|1234', locale: 'de', fetchedAt: 'before' })
+    const ordered = orderedProfileWrites(() => cache)
+    let answer = (_profile: Profile) => {}
+    const held = {
+      read: () =>
+        new Promise<Profile>((resolve) => {
+          answer = resolve
+        }),
+      update: async () => PROFILE,
+    }
+    const onChange = vi.fn()
+
+    await resolveProfileLocale(held, cache, onChange, undefined, undefined, ordered)
+    await ordered.ticket()({ sub: 'google|1234', fetchedAt: 'newer' })
+    answer({ ...PROFILE, locale: 'de' })
+    await settled()
+
+    expect(onChange.mock.calls).toEqual([['auto']])
+  })
+
   it('caches the plan and the limit the server reported', async () => {
     const { cache, writes } = fakeCache()
     await resolveProfileLocale(api({ ...PROFILE, plan: 'pro', projectLimit: -1 }), cache, () => {})

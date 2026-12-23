@@ -134,6 +134,15 @@ export function cachedLocale(cached: CachedProfile | undefined): Locale | undefi
   return cached !== undefined && isLocale(cached.locale) ? cached.locale : undefined
 }
 
+/**
+ * The locale a cached profile settles on: `auto` when it holds none, since `auto` is cached as
+ * no locale (see {@link cachedProfileOf}). Unlike {@link cachedLocale}, which reports what the
+ * first render can use, an absent profile is still `undefined`: nothing is known then.
+ */
+function settledLocale(cached: CachedProfile | undefined): Locale | undefined {
+  return cached === undefined ? undefined : (cachedLocale(cached) ?? 'auto')
+}
+
 /** The cached profile's plan; `free` on a device that never signed in or holds an unknown one. */
 export function cachedPlan(cached: CachedProfile | undefined): Plan {
   return planOf(cached?.plan)
@@ -287,7 +296,7 @@ export async function resolveProfileLocale(
     // since the newer writer does not apply locales (#501). A sign-out's caller ignores it.
     const locale =
       outcome === 'skipped'
-        ? cachedLocale(await cache.readProfile().catch(() => undefined))
+        ? settledLocale(await cache.readProfile().catch(() => undefined))
         : profile.locale
     if (outcome !== 'skipped') onCached?.()
     if (locale !== undefined && locale !== (immediate ?? 'auto')) onChange(locale)
