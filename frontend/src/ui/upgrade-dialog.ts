@@ -358,6 +358,25 @@ function matrixCards(columns: readonly MatrixColumn[]): TemplateResult {
 }
 
 /**
+ * Whether {@link renderPlanComparison} states a Price (#493): a plan it compares has one, and is
+ * not the account's own granted plan, which says Complimentary instead.
+ */
+export function comparisonShowsPrices(
+  current: Plan,
+  matrix: PlanMatrix | undefined,
+  complimentary: boolean,
+  prices: PlanPrices,
+): boolean {
+  const compared =
+    matrix === undefined
+      ? PLANS
+      : Object.keys(matrix)
+          .map(readPlan)
+          .filter((p) => p !== undefined)
+  return compared.some((plan) => prices[plan] !== undefined && !(complimentary && plan === current))
+}
+
+/**
  * The plans compared, `current` highlighted: the published matrix when there is one, the
  * built-in tables otherwise (see the module note).
  *

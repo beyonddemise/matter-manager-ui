@@ -1200,6 +1200,23 @@ describe('prices (#493)', () => {
     expect(el.querySelector('[data-price="home"]')).toBeNull()
   })
 
+  // A complimentary account is offered nothing to buy, but the comparison still prices the
+  // other plans: the note goes with any amount the card shows (#513 review).
+  it('says Checkout may convert a price the comparison alone shows', async () => {
+    const { el } = await account({
+      plan: 'pro',
+      offer: ['home', 'pro'],
+      prices: PRICES,
+      accountState: { state: 'complimentary', plan: 'pro' },
+      matrix: { free: { Price: 'Free forever' }, home: { Price: 'x' }, pro: { Price: 'y' } },
+    })
+    await waitUntil(() => el.querySelector('[data-plan-table]') !== null, 'no comparison')
+    expect(el.querySelector('[data-subscribe], [data-change]')).toBeNull()
+    expect(text(el.querySelector('[data-price-note]'))).toBe(
+      'Checkout may show the price converted into your currency.',
+    )
+  })
+
   it('states no amount where an older server gives no prices, and so no currency note', async () => {
     const { el } = await account({ plan: 'free', offer: ['home', 'pro'] })
     expect(buttons(el, '[data-subscribe]')).toHaveLength(2)

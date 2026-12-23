@@ -462,6 +462,36 @@ function actionView(action: PlanAction, stated: boolean, prices: PlanPrices): Ac
 }
 
 /**
+ * Whether {@link renderBilling} states a price: an action that buys a plan the offer prices.
+ * The Plan card says Checkout may convert it ({@link renderPriceNote}).
+ */
+export function billingShowsPrices(state: BillingState): boolean {
+  if (!knownAccount(state.session)) return false
+  const prices = state.prices ?? {}
+  return planActions({
+    plan: state.plan,
+    offer: state.offer,
+    billing: state.billing,
+    account: state.account,
+  }).some(
+    (action) =>
+      (action.kind === 'subscribe' || action.kind === 'upgrade') &&
+      prices[action.plan] !== undefined,
+  )
+}
+
+/**
+ * The note under any price the Plan card states (#493): the Price is in the deployment's
+ * currency, and Stripe's Adaptive Pricing may convert it at Checkout. One note for the card, so
+ * it also stands under a price only the comparison shows, as a complimentary account sees.
+ */
+export function renderPriceNote(): TemplateResult {
+  return html`<p data-price-note class="wa-caption-m">
+    ${msg('Checkout may show the price converted into your currency.')}
+  </p>`
+}
+
+/**
  * The billing part of the account page's Plan card, or nothing on a deployment that sells
  * nothing to an account without a subscription.
  *
@@ -532,7 +562,7 @@ export function renderBilling(
           <span class="wa-caption-m" data-price=${action.value}>${action.price}</span>
         </div>`
   })
-  const priced = actions.some((action) => action.price !== undefined)
+
   const offline =
     actions.length > 0 && !state.online
       ? html`<p data-billing-offline data-note>${msg('Needs a connection')}</p>`
@@ -552,14 +582,6 @@ export function renderBilling(
     }
     <div data-billing-status role="status" class="wa-stack wa-gap-s">${problem}</div>
     ${actions.length > 0 ? html`<div class="wa-cluster wa-gap-s wa-align-items-start">${buttons}</div>` : nothing}
-    ${
-      // The Price is the deployment's currency; Stripe's Adaptive Pricing may convert it (#493).
-      priced
-        ? html`<p data-price-note class="wa-caption-m">
-            ${msg('Checkout may show the price converted into your currency.')}
-          </p>`
-        : nothing
-    }
     ${offline}
   </div>`
 }

@@ -18,14 +18,17 @@ import type { CredentialsLike } from '../passkey-signin.js'
 import type { PlanMatrix } from '../plans.js'
 import type { SessionState } from '../session.js'
 import type { Passkey, SignInMethods, SignInMethodsApi } from '../sign-in-methods.js'
-import { planName, renderPlanComparison } from '../upgrade-dialog.js'
+import { comparisonShowsPrices, planName, renderPlanComparison } from '../upgrade-dialog.js'
 import {
   type BillingPending,
   type BillingProblem,
+  type BillingState,
+  billingShowsPrices,
   keptText,
   problemOf,
   renderAccountState,
   renderBilling,
+  renderPriceNote,
 } from './account-billing.js'
 import { legacyText } from './projects-text.js'
 
@@ -656,6 +659,25 @@ export class AccountView extends LitElement {
       limit !== undefined && planLimit !== undefined && isLegacyLimit(limit, planLimit)
         ? html`<p data-legacy-plan>${legacyText(limit, planSyncs(plan), planLimit)}</p>`
         : nothing
+    const complimentary = isComplimentary(this.accountState)
+    const billing: BillingState = {
+      plan,
+      offer: this.offer,
+      prices: this.prices,
+      billing: this.billing,
+      session: this.session,
+      // Unknown is not offline: a view mounted without the shell's word acts as online.
+      online: this.online !== false,
+      pending: this.billingPending,
+      problem: this.billingProblem,
+      billingReturn: this.billingReturn,
+      account: this.accountState,
+    }
+    // One note under whatever states a price, the actions or the comparison alone (#493).
+    const priced =
+      billingShowsPrices(billing) ||
+      (this.planMatrix !== undefined &&
+        comparisonShowsPrices(plan, this.planMatrix, complimentary, this.prices ?? {}))
     return html`
       <wa-card>
         <div class="wa-stack wa-gap-m">
@@ -667,34 +689,15 @@ export class AccountView extends LitElement {
               ? html`<p data-plans-absent>
                   ${msg('The plans appear here once this device has had a connection.')}
                 </p>`
-              : renderPlanComparison(
-                  plan,
-                  this.planMatrix,
-                  isComplimentary(this.accountState),
-                  this.prices,
-                )
+              : renderPlanComparison(plan, this.planMatrix, complimentary, this.prices)
           }
-          ${renderBilling(
-            {
-              plan,
-              offer: this.offer,
-              prices: this.prices,
-              billing: this.billing,
-              session: this.session,
-              // Unknown is not offline: a view mounted without the shell's word acts as online.
-              online: this.online !== false,
-              pending: this.billingPending,
-              problem: this.billingProblem,
-              billingReturn: this.billingReturn,
-              account: this.accountState,
-            },
-            {
-              onSubscribe: this.onSubscribe,
-              onManage: this.onManageBilling,
-              onChange: this.onChangePlan,
-              onKeep: this.onKeepPlan,
-            },
-          )}
+          ${renderBilling(billing, {
+            onSubscribe: this.onSubscribe,
+            onManage: this.onManageBilling,
+            onChange: this.onChangePlan,
+            onKeep: this.onKeepPlan,
+          })}
+          ${priced ? renderPriceNote() : nothing}
         </div>
       </wa-card>
     `
