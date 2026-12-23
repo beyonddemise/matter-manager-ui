@@ -154,7 +154,7 @@ export function grantsPlan(billing: Billing): boolean {
  * which is how a screen reader hears it — the note itself arrives with the page. One `msg()`
  * for both. Not a promise of the plan: Stripe's webhook grants it.
  */
-export function checkoutReturnText(how: BillingReturn['how']): string {
+export function checkoutReturnText(how: 'success' | 'cancel' | 'unconfirmed'): string {
   switch (how) {
     case 'success':
       return msg(
@@ -184,25 +184,22 @@ export function changeReturnText(how: 'success' | 'cancel'): string {
 
 /**
  * The words for a return, whichever flow it was: the note on the account page and the shell's
- * live region both read them here. A plan change has no `unconfirmed` note (see
- * `followBillingReturn`), so it can only thank or say nothing changed.
+ * live region both read them here.
  */
-export function billingReturnText({ flow, how }: BillingReturn): string {
-  if (flow === 'checkout') return checkoutReturnText(how)
-  return changeReturnText(how === 'cancel' ? 'cancel' : 'success')
+export function billingReturnText(back: BillingReturn): string {
+  return back.flow === 'checkout' ? checkoutReturnText(back.how) : changeReturnText(back.how)
 }
 
 /** Which Stripe page the browser came back from, and how it left it. */
-export interface BillingReturn {
-  /** `checkout` from Checkout (subscribing), `change` from a Portal plan-change flow. */
-  readonly flow: 'checkout' | 'change'
+export type BillingReturn =
   /**
-   * How the reader left Stripe's page, from the URL. `unconfirmed` never comes from the URL: the
-   * shell sets it on a Checkout `success` whose rereads all ended with nothing that can charge
-   * (#492), so the note stops thanking and says what to do.
+   * From Checkout (subscribing). `how` is how the reader left Stripe's page, from the URL, except
+   * `unconfirmed`, which never comes from the URL: the shell sets it on a `success` whose rereads
+   * all ended with nothing that can charge (#492), so the note stops thanking and says what to do.
    */
-  readonly how: 'success' | 'cancel' | 'unconfirmed'
-}
+  | { readonly flow: 'checkout'; readonly how: 'success' | 'cancel' | 'unconfirmed' }
+  /** From a Portal plan-change flow. No `unconfirmed`: no one field tells the new state from the old. */
+  | { readonly flow: 'change'; readonly how: 'success' | 'cancel' }
 
 /**
  * The query keys Stripe's return appends to the account page's URL, one per flow: the backend's

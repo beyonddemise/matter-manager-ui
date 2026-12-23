@@ -4000,7 +4000,10 @@ describe('billing through Stripe (#263, phase 2)', () => {
     )
     // The startup and page reads come on top of the three after the return.
     expect(readProfile.mock.calls.length).toBeGreaterThanOrEqual(3)
-    expect(account(element)?.querySelector('[data-checkout-return]')?.tagName).toBe('WA-CALLOUT')
+    const note = account(element)?.querySelector('[data-checkout-return]')
+    expect(note?.tagName).toBe('WA-CALLOUT')
+    // A warning, not the thank-you's success: the reader has something to do.
+    expect(note?.getAttribute('variant')).toBe('warning')
     await waitUntil(
       () =>
         text(element.querySelector('[data-status-announcement]')).startsWith(
