@@ -13,10 +13,10 @@ import {
   type BillingApi,
   type BillingReturn,
   billingReturnOf,
+  billingReturnText,
   canCharge,
-  changeReturnText,
-  checkoutReturnText,
   resolveBillingOffer,
+  returnNoteStands,
   type SessionOutcome,
   type UndoOutcome,
 } from './billing.js'
@@ -746,17 +746,36 @@ export class AppShell extends LitElement implements ViewHost {
     // Said in the live region too, after the render that puts the region on the page: the note
     // arrives with the page, and content a live region already holds when it appears is not
     // announced (WCAG 4.1.3).
-    const said =
-      back.flow === 'checkout' ? checkoutReturnText(back.how) : changeReturnText(back.how)
-    void this.updateComplete.then(() => {
-      this.announcement = said
-    })
-    if (back.how === 'success') this.billingFollowOwed = back.flow
+    this.announceBillingReturn(back)
+    if (back.how === 'success') this.billingFollowOwed = back
     if (this.session === 'signed-in') this.followBillingReturn()
   }
 
-  /** A successful return's profile rereads are owed, waiting for the session: from which flow. */
-  private billingFollowOwed: BillingReturn['flow'] | undefined
+  /**
+   * Says a return note in the live region, after the render that puts the note on the page:
+   * content a live region already holds when it appears is not announced (WCAG 4.1.3).
+   *
+   * why the checks inside: that render can wait on the account view's lazy import, and by the
+   * time it lands the session may have ended, another note replaced this one, or a read shown
+   * the plan ({@link returnNoteStands}). Only the note still on the page, in the same session, is
+   * said.
+   */
+  private announceBillingReturn(back: BillingReturn): void {
+    const said = billingReturnText(back)
+    const generation = this.projects.generation
+    void this.updateComplete.then(() => {
+      if (!this.projects.isCurrent(generation) || this.billingReturn !== back) return
+      // Nor a warning the page has already dropped (a read meanwhile shows the plan).
+      if (!returnNoteStands(back, this.projects.facts?.billing)) return
+      this.announcement = said
+    })
+  }
+
+  /**
+   * A successful return whose profile rereads are owed, waiting for the session. The note object
+   * itself, so the loop can tell whether the note on the page is still the one it follows.
+   */
+  private billingFollowOwed: BillingReturn | undefined
 
   /**
    * Rereads the profile after a successful return from Stripe, at most once per entry in
@@ -764,14 +783,17 @@ export class AppShell extends LitElement implements ViewHost {
    * has reached the backend, and the startup read then hears the old plan. The waits grow, so a
    * webhook that is late costs a few requests, not a loop.
    *
-   * After Checkout the rereads stop at the first subscription that can charge. After a plan
-   * change they run the whole schedule: the page cannot tell the new state from the old by any
-   * one field (an upgrade changes the plan, a downgrade only schedules a change), and the
-   * schedule is three requests.
+   * After Checkout the rereads stop at the first subscription that can charge. If none ever
+   * can, the webhook is late or never came (#492): the thank-you becomes the `unconfirmed` note,
+   * which says to reload later and how to reach us. After a plan change they run the whole
+   * schedule: the page cannot tell the new state from the old by any one field (an upgrade
+   * changes the plan, a downgrade only schedules a change), and the schedule is three requests,
+   * so a change has no `unconfirmed` note.
    */
   private followBillingReturn(): void {
-    const flow = this.billingFollowOwed
-    if (flow === undefined) return
+    const owed = this.billingFollowOwed
+    if (owed === undefined) return
+    const flow = owed.flow
     this.billingFollowOwed = undefined
     const generation = this.projects.generation
     void (async () => {
@@ -783,6 +805,14 @@ export class AppShell extends LitElement implements ViewHost {
         // old `canceled`) is what the webhook has not replaced yet, so the rereads go on.
         if (flow === 'checkout' && canCharge(this.projects.facts?.billing)) return
       }
+      // Only for the same session, and only while this loop's own thank-you is still the note: a
+      // session that ended during the last reread, a reader who left the page, or a newer return
+      // from Stripe (a note of its own, with a loop of its own) is past it.
+      if (!this.projects.isCurrent(generation)) return
+      if (flow !== 'checkout' || this.billingReturn !== owed) return
+      const unconfirmed: BillingReturn = { flow: 'checkout', how: 'unconfirmed' }
+      this.billingReturn = unconfirmed
+      this.announceBillingReturn(unconfirmed)
     })()
   }
 

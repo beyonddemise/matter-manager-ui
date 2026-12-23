@@ -41,10 +41,10 @@ import {
 import {
   type Billing,
   type BillingReturn,
-  changeReturnText,
-  checkoutReturnText,
+  billingReturnText,
   grantsPlan,
   type PendingChange,
+  returnNoteStands,
   type SessionOutcome,
   type UndoOutcome,
 } from '../billing.js'
@@ -338,10 +338,16 @@ function paymentProblem(billing: Billing, portal: string): TemplateResult | type
  * is a callout, because the page may not show the change for a moment and the reader should not
  * think it lost; leaving without confirming is a quiet line, because nothing happened.
  */
-function returnNote({ flow, how }: BillingReturn): TemplateResult {
-  const text = flow === 'checkout' ? checkoutReturnText(how) : changeReturnText(how)
+function returnNote(back: BillingReturn): TemplateResult {
+  const { flow, how } = back
+  const text = billingReturnText(back)
   // One attribute per flow, so a test and the e2e suite tell the two notes apart.
   const checkout = flow === 'checkout'
+  if (how === 'unconfirmed')
+    return html`<wa-callout variant="warning" data-checkout-return>
+      <wa-icon slot="icon" name="triangle-exclamation"></wa-icon>
+      ${text}
+    </wa-callout>`
   return how === 'success'
     ? html`<wa-callout
         variant="success"
@@ -460,7 +466,8 @@ export function renderBilling(
     stated,
     planned.some((action) => action.kind === 'portal' && action.cancels === true),
   )
-  const note = state.billingReturn === undefined ? nothing : returnNote(state.billingReturn)
+  const back = state.billingReturn
+  const note = back === undefined || !returnNoteStands(back, billing) ? nothing : returnNote(back)
   // The problem counts: a refused Checkout can empty the offer behind it (`not-offered` reloads
   // it), and the reader must still hear why the press did nothing.
   if (

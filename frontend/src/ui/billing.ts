@@ -154,12 +154,19 @@ export function grantsPlan(billing: Billing): boolean {
  * which is how a screen reader hears it — the note itself arrives with the page. One `msg()`
  * for both. Not a promise of the plan: Stripe's webhook grants it.
  */
-export function checkoutReturnText(how: 'success' | 'cancel'): string {
-  return how === 'success'
-    ? msg(
+export function checkoutReturnText(how: 'success' | 'cancel' | 'unconfirmed'): string {
+  switch (how) {
+    case 'success':
+      return msg(
         'Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a minute.',
       )
-    : msg('Checkout was cancelled. Nothing was charged.')
+    case 'unconfirmed':
+      return msg(
+        'Your payment is not showing here yet. Reload this page in a few minutes. If your plan still has not changed, write to hello@matter-manager.io with the receipt you were emailed. Nothing is lost.',
+      )
+    case 'cancel':
+      return msg('Checkout was cancelled. Nothing was charged.')
+  }
 }
 
 /**
@@ -175,12 +182,36 @@ export function changeReturnText(how: 'success' | 'cancel'): string {
     : msg('Your plan was not changed.')
 }
 
-/** Which Stripe page the browser came back from, and how it left it. */
-export interface BillingReturn {
-  /** `checkout` from Checkout (subscribing), `change` from a Portal plan-change flow. */
-  readonly flow: 'checkout' | 'change'
-  readonly how: 'success' | 'cancel'
+/**
+ * Whether a return note still says something true, given the billing the page now has. Only the
+ * `unconfirmed` warning can go stale: once a read (the account page's own, after the shell's rereads
+ * gave up) shows a subscription that grants the plan, the payment has shown. A subscription that
+ * charges without granting (`incomplete`, `paused`) has not given the reader their plan, so the
+ * advice to reload or write in stands. The account page and the shell's live region both ask this,
+ * so the reader never hears a warning the page no longer shows.
+ */
+export function returnNoteStands(back: BillingReturn, billing: Billing | undefined): boolean {
+  return back.how !== 'unconfirmed' || billing === undefined || !grantsPlan(billing)
 }
+
+/**
+ * The words for a return, whichever flow it was: the note on the account page and the shell's
+ * live region both read them here.
+ */
+export function billingReturnText(back: BillingReturn): string {
+  return back.flow === 'checkout' ? checkoutReturnText(back.how) : changeReturnText(back.how)
+}
+
+/** Which Stripe page the browser came back from, and how it left it. */
+export type BillingReturn =
+  /**
+   * From Checkout (subscribing). `how` is how the reader left Stripe's page, from the URL, except
+   * `unconfirmed`, which never comes from the URL: the shell sets it on a `success` whose rereads
+   * all ended with nothing that can charge (#492), so the note stops thanking and says what to do.
+   */
+  | { readonly flow: 'checkout'; readonly how: 'success' | 'cancel' | 'unconfirmed' }
+  /** From a Portal plan-change flow. No `unconfirmed`: no one field tells the new state from the old. */
+  | { readonly flow: 'change'; readonly how: 'success' | 'cancel' }
 
 /**
  * The query keys Stripe's return appends to the account page's URL, one per flow: the backend's

@@ -4057,6 +4057,67 @@ describe('billing through Stripe (#263, phase 2)', () => {
     )
   })
 
+  // #492: a webhook that is late, or never arrives (a live endpoint set up wrong), left the
+  // reader on Free under a thank-you note with nothing to do next.
+  it('says what to do when the rereads end with nothing that can charge', async () => {
+    window.location.hash = '#/account?checkout=success'
+    const readProfile = vi.fn(async () => serverProfile({ plan: 'free' }))
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'free', projectLimit: 1 }),
+      billing: selling(),
+      readProfile,
+    })
+    await waitUntil(
+      () =>
+        text(account(element)?.querySelector('[data-checkout-return]') ?? null).startsWith(
+          'Your payment is not showing here yet.',
+        ),
+      'the note never moved on from the thank-you',
+    )
+    // The startup and page reads come on top of the three after the return.
+    expect(readProfile.mock.calls.length).toBeGreaterThanOrEqual(3)
+    const note = account(element)?.querySelector('[data-checkout-return]')
+    expect(note?.tagName).toBe('WA-CALLOUT')
+    // A warning, not the thank-you's success: the reader has something to do.
+    expect(note?.getAttribute('variant')).toBe('warning')
+    await waitUntil(
+      () =>
+        text(element.querySelector('[data-status-announcement]')).startsWith(
+          'Your payment is not showing here yet.',
+        ),
+      'the follow-up was never announced',
+    )
+  })
+
+  it('says what to do in German too, on the page and in the live region', async () => {
+    await activateLocale('de')
+    try {
+      window.location.hash = '#/account?checkout=success'
+      const { element } = await mount({
+        cachedProfile: profile({ plan: 'free', projectLimit: 1 }),
+        billing: selling(),
+        readProfile: vi.fn(async () => serverProfile({ plan: 'free' })),
+      })
+      const german = 'Ihre Zahlung wird hier noch nicht angezeigt.'
+      await waitUntil(
+        () =>
+          text(account(element)?.querySelector('[data-checkout-return]') ?? null).startsWith(
+            german,
+          ),
+        'the German follow-up never replaced the thank-you',
+      )
+      expect(text(account(element)?.querySelector('[data-checkout-return]') ?? null)).toContain(
+        'Laden Sie die Seite in ein paar Minuten neu.',
+      )
+      await waitUntil(
+        () => text(element.querySelector('[data-status-announcement]')).startsWith(german),
+        'the German follow-up was never announced',
+      )
+    } finally {
+      await activateLocale(SOURCE_LOCALE)
+    }
+  })
+
   it('says a cancelled Checkout charged nothing, and forgets it on leaving the page', async () => {
     window.location.hash = '#/account?checkout=cancel'
     const { element } = await mount({ cachedProfile: profile(), billing: selling() })
@@ -4554,9 +4615,11 @@ describe('plan changes (#433)', () => {
       cachedProfile: profile({ plan: 'home', billing: ACTIVE, account: RENEWING_HOME }),
       billing: selling(),
     })
+    // Waits on the URL itself, not a note: this account can already charge, so a note that the
+    // payment never showed is dropped as soon as the page has the profile.
     await waitUntil(
-      () => account(element)?.querySelector('[data-checkout-return]') !== null,
-      'no return note',
+      () => window.location.hash === '#/account?tab=1',
+      'the return keys were never taken',
     )
     expect(window.location.hash).toBe('#/account?tab=1')
   })

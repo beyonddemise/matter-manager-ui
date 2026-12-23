@@ -449,6 +449,27 @@ describe('the return from Checkout', () => {
       'Checkout was cancelled. Nothing was charged.',
     )
   })
+
+  it('warns, with what to do, when the payment never showed (#492)', async () => {
+    const { el } = await account({
+      billingReturn: { flow: 'checkout', how: 'unconfirmed' },
+      offer: ['pro'],
+    })
+    const note = el.querySelector('wa-callout[data-checkout-return]')
+    expect(note?.getAttribute('variant')).toBe('warning')
+    expect(text(note)).toContain('hello@matter-manager.io')
+  })
+
+  it('drops that warning once a later read shows a subscription that can charge', async () => {
+    // A webhook that lands after the shell's rereads: the plan is there, so the warning is wrong.
+    const { el } = await account({
+      billingReturn: { flow: 'checkout', how: 'unconfirmed' },
+      plan: 'pro',
+      billing: { status: 'active', cancelAtPeriodEnd: false },
+      offer: ['pro'],
+    })
+    expect(el.querySelector('[data-checkout-return]')).toBeNull()
+  })
 })
 
 describe('in German', () => {

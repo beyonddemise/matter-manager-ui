@@ -430,6 +430,7 @@
 's9c65d073fd830d71': `Anmerkung hinzufügen`,
 's9c7c7681d3953216': `Unbenanntes Projekt`,
 's9d0db3aff33286dd': `Erfordert die App des Herstellers`,
+'s9d3d68519e13facb': `Ihre Zahlung wird hier noch nicht angezeigt. Laden Sie die Seite in ein paar Minuten neu. Hat sich Ihr Tarif dann noch nicht geändert, schreiben Sie an hello@matter-manager.io und legen Sie die Quittung bei, die Sie per E-Mail erhalten haben. Es geht nichts verloren.`,
 's9d59297e1857847e': `Projekt importieren`,
 's9d8b8aa2b404c2c8': `Einstellungen`,
 's9dbdd33c32c1616a': `In diesem Bild wurde kein QR-Code gefunden. Versuchen Sie eine nähere oder schärfere Aufnahme des Etiketts.`,
