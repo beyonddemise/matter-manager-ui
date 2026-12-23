@@ -116,6 +116,9 @@ import type { WaitlistApi, WaitlistOutcome } from './waitlist.js'
 // ~311 kB, still well under the 500 kB default that #214 restored (PR #311 review).
 import './views/device-list.js'
 import './views/not-found.js'
+import './beta-notice.js'
+import type { BetaNoticeCloseDetail } from './beta-notice.js'
+import { betaNoticeDue, rememberBetaNotice } from './beta-notice-state.js'
 /**
  * The application icon, as a fingerprinted /assets/ URL. `index.html` names the same file as the
  * favicon, which is what gets it precached for offline use; see the note there.
@@ -381,6 +384,7 @@ export class AppShell extends LitElement implements ViewHost {
     signOutOf: { attribute: false },
     hash: { state: true },
     announcement: { state: true },
+    betaNoticeOpen: { state: true },
     schemePreference: { state: true },
     online: { state: true },
     updateReady: { attribute: false },
@@ -405,6 +409,12 @@ export class AppShell extends LitElement implements ViewHost {
   declare hash: string
   /** What the status bar's live region last said; see `announcementFor`. */
   declare announcement: string
+  /**
+   * Whether the beta notice (#510) is open. Decided once, in the constructor, so it opens at most
+   * once per page load: a reconnect runs startup again with the app on screen and must not bring
+   * it back. Rendered only in the main view, so it waits behind any startup screen.
+   */
+  declare betaNoticeOpen: boolean
   declare schemePreference: SchemePreference
 
   /**
@@ -1127,6 +1137,7 @@ export class AppShell extends LitElement implements ViewHost {
     // its old strings while its neighbours change - a silent failure, hence the test in
     // `i18n.browser.test.ts` that switches locale and checks each view's text.
     updateWhenLocaleChanges(this)
+    this.betaNoticeOpen = betaNoticeDue(() => localStorage)
     this.signingOut = undefined
     this.upgrading = false
     this.refreshing = false
@@ -2609,7 +2620,9 @@ export class AppShell extends LitElement implements ViewHost {
           onConfirmUnpushed: this.onSignOutUnpushed,
         })}
 
-        <main class="wa-stack wa-gap-m app-main">
+        <!-- tabindex -1: focusable by the shell, not by Tab. The beta notice returns focus here,
+             since what had focus when it opened at startup is usually gone (#510). -->
+        <main class="wa-stack wa-gap-m app-main" tabindex="-1">
           <!-- Offered, never applied by itself. Reloading out from under someone mid-form is
                how an update becomes something that happened to them. -->
           ${
@@ -2711,6 +2724,16 @@ export class AppShell extends LitElement implements ViewHost {
             ${this.renderSiteLinks()}
           </div>
         </footer>
+        <beta-notice
+          .open=${this.betaNoticeOpen}
+          @beta-notice-close=${(event: CustomEvent<BetaNoticeCloseDetail>) => {
+            if (event.detail.remember) rememberBetaNotice(() => localStorage)
+            this.betaNoticeOpen = false
+            // The dialog opened at startup with nothing focused to go back to, so focus would
+            // fall to the body: the page's content is where a keyboard reader carries on.
+            this.querySelector<HTMLElement>('main')?.focus()
+          }}
+        ></beta-notice>
       </wa-page>
     `
   }

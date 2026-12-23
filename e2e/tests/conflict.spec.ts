@@ -14,6 +14,7 @@ import {
   goOffline,
   json,
   openSignedIn,
+  putBetaNoticeAway,
   reconnect,
   recordDevice,
   test,
@@ -197,6 +198,7 @@ async function oneDeviceOnTwoBrowsers(browser: Browser, first: BrowserContext, a
 
   // The second browser: same account, the project from the server list, unlocked by escrow.
   const second = await browser.newContext({ baseURL: test.info().project.use.baseURL })
+  await putBetaNoticeAway(second)
   await connect(second, server)
   const b = await second.newPage()
   await openProject(b, true)
