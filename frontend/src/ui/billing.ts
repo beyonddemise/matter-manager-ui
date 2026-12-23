@@ -206,9 +206,9 @@ export type BillingReturn =
  * `STRIPE_RETURN_URL` with `checkout=…` after Checkout, and `change=…` after a Portal flow (the
  * Portal's own back link sends `change=cancel`).
  *
- * why one table: the Portal flows are not yet verified in Stripe's sandbox (backend #119), and
- * this is the client's whole dependence on how Stripe comes back. If the sandbox shows other
- * words, they change here.
+ * why one table: this is the client's whole dependence on how Stripe comes back. The end-to-end
+ * suite drives these keys against a mocked Stripe only; the go-live smoke test against Stripe's
+ * test mode (#495) is what confirms them. If Stripe comes back with other words, they change here.
  */
 export const BILLING_RETURN_KEYS: readonly BillingReturn['flow'][] = ['checkout', 'change']
 

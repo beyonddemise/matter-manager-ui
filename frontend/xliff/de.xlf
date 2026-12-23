@@ -949,15 +949,15 @@
 </trans-unit>
 <trans-unit id="s11801b4b60084cc5">
   <source>Your plan</source>
-  <target>Ihr Plan</target>
+  <target>Ihr Tarif</target>
 </trans-unit>
 <trans-unit id="s2c03af9142ae0575">
   <source>The plans compared</source>
-  <target>Die Pläne im Vergleich</target>
+  <target>Die Tarife im Vergleich</target>
 </trans-unit>
 <trans-unit id="sc75323c324a6d369">
   <source>You already have this plan.</source>
-  <target>Sie haben diesen Plan bereits.</target>
+  <target>Sie haben diesen Tarif bereits.</target>
 </trans-unit>
 <trans-unit id="sf78bc12f7d5ef1f9">
   <source>The waitlist could not be reached. Please try again.</source>
@@ -1562,7 +1562,7 @@
 </trans-unit>
 <trans-unit id="sa2022da40e58def0">
   <source>Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a minute.</source>
-  <target>Vielen Dank. Ihr Plan ändert sich, sobald Stripe die Zahlung bestätigt, meist innerhalb einer Minute.</target>
+  <target>Vielen Dank. Ihr Tarif ändert sich, sobald Stripe die Zahlung bestätigt, meist innerhalb einer Minute.</target>
 </trans-unit>
 <trans-unit id="sc0850f0956176caf">
   <source>Checkout was cancelled. Nothing was charged.</source>
@@ -2823,6 +2823,10 @@
 <trans-unit id="s9d3d68519e13facb">
   <source>Your payment is not showing here yet. Reload this page in a few minutes. If your plan still has not changed, write to hello@matter-manager.io with the receipt you were emailed. Nothing is lost.</source>
   <target>Ihre Zahlung wird hier noch nicht angezeigt. Laden Sie die Seite in ein paar Minuten neu. Hat sich Ihr Tarif dann noch nicht geändert, schreiben Sie an hello@matter-manager.io und legen Sie die Quittung bei, die Sie per E-Mail erhalten haben. Es geht nichts verloren.</target>
+</trans-unit>
+<trans-unit id="s1f7e12b71164c5da">
+  <source>Imprint</source>
+  <target>Impressum</target>
 </trans-unit>
 </body>
 </file>
