@@ -104,7 +104,7 @@ import { renderStartupScreen, renderStartupWait, unavailableText } from './start
 import type { SyncManager } from './sync/manager.js'
 import type { SyncState } from './sync/replication.js'
 import { startRefresher } from './token-refresher.js'
-import { forgetTokens, pouchRefreshTokenStore } from './tokens.js'
+import { accessToken, forgetTokens, pouchRefreshTokenStore } from './tokens.js'
 import { applyUpdate } from './updates.js'
 import { focusWaitlist, leftWaitlistText, type WaitlistProblem } from './upgrade-dialog.js'
 import type { WaitlistApi, WaitlistOutcome } from './waitlist.js'
@@ -686,6 +686,24 @@ export class AppShell extends LitElement implements ViewHost {
    * typed in - so the old view is kept on screen while the guard asks. Leave renders the address
    * the browser is on by then; Stay has the view put its own address back.
    */
+  /**
+   * Back from Stripe with the browser's Back button can restore this page from the back/forward
+   * cache, exactly as it was left: no load, so no read, and the plan the page shows is whatever
+   * it was before the reader went to Stripe (#491). A restore is followed like a Portal return,
+   * with the full reread schedule, since it can arrive as soon as the webhook does.
+   *
+   * why it may wait: a page frozen in the cache can come back with its access token expired, and
+   * a read then sends nothing. The follow-up stays owed until `refreshed` renews the token.
+   *
+   * why `??=`: a follow-up already owed is a return to this same page, Checkout's included. It
+   * serves the restore too, and only it keeps Checkout's note for a payment that never shows.
+   */
+  private readonly onPageShow = (event: PageTransitionEvent) => {
+    if (!event.persisted || this.session !== 'signed-in') return
+    this.billingFollowOwed ??= { flow: 'portal', how: 'return' }
+    if (accessToken() !== undefined) this.followBillingReturn()
+  }
+
   private readonly onHashChange = () => {
     // The question already on screen is answered for wherever the browser is when it is.
     if (this.askingToLeave) return
@@ -775,7 +793,9 @@ export class AppShell extends LitElement implements ViewHost {
     // arrives with the page, and content a live region already holds when it appears is not
     // announced (WCAG 4.1.3).
     this.announceBillingReturn(back)
-    if (back.how === 'success') this.billingFollowOwed = back
+    // A portal return carries no outcome, so it is always followed: a cancellation there is just
+    // what the webhook has not reached yet (#491).
+    if (back.how === 'success' || back.flow === 'portal') this.billingFollowOwed = back
     if (this.session === 'signed-in') this.followBillingReturn()
   }
 
@@ -828,7 +848,16 @@ export class AppShell extends LitElement implements ViewHost {
       for (const wait of this.billingRereads) {
         await new Promise((resolve) => setTimeout(resolve, wait))
         if (!this.projects.isCurrent(generation)) return
-        await this.rereadProfile()
+        const heard = await this.rereadProfile()
+        // A session that ended during the read owes nothing: the next one must not pay its debt.
+        if (!this.projects.isCurrent(generation)) return
+        // why: the token can expire between two reads, and a read then asks nothing. The
+        // follow-up is owed again, whole, and the next `refreshed` runs it (#512 review). A newer
+        // one owed meanwhile stands: it is the later return to this page.
+        if (!heard && accessToken() === undefined) {
+          this.billingFollowOwed ??= owed
+          return
+        }
         // A subscription that can charge is the new one: an ended one (a returning customer's
         // old `canceled`) is what the webhook has not replaced yet, so the rereads go on.
         if (flow === 'checkout' && canCharge(this.projects.facts?.billing)) return
@@ -1154,6 +1183,7 @@ export class AppShell extends LitElement implements ViewHost {
   override connectedCallback(): void {
     super.connectedCallback()
     window.addEventListener('hashchange', this.onHashChange)
+    window.addEventListener('pageshow', this.onPageShow)
     this.addEventListener('click', this.onLinkClick, { capture: true })
     this.takeBillingReturn()
     // The cache's answer now, for the header; the server is asked once a session is confirmed.
@@ -1384,8 +1414,10 @@ export class AppShell extends LitElement implements ViewHost {
           void (this.escrow ?? prepareEscrow)((this.projectStore ?? localProjectDefaults).cache())
           // What this deployment sells (#263): `GET /billing` needs the session.
           void this.loadBillingOffer()
-          this.followBillingReturn()
         }
+        // Every renewal, not only the first: a page restored from the back/forward cache with
+        // an expired token owes its rereads until now (#491). Nothing owed, nothing done.
+        this.followBillingReturn()
         return
       }
       case 'signed-out':
@@ -1402,6 +1434,8 @@ export class AppShell extends LitElement implements ViewHost {
           this.endReplication()
           forgetTokens()
         }
+        // A follow-up owed is this session's: the next one must not pay it (#512 review).
+        this.billingFollowOwed = undefined
         this.session = 'signed-out'
         // Re-read either way: on a first answer this is the page's session arriving, after a
         // sign-in it is this session's list going stale.
@@ -1413,6 +1447,7 @@ export class AppShell extends LitElement implements ViewHost {
         // with it would only produce 401s.
         this.stopBackfill()
         this.endReplication()
+        this.billingFollowOwed = undefined
         this.session = sessionExpired({ forgetTokens })
         this.sessionEndedNotice = true
         // No longer this session's list: the page falls back to the remembered one, stale.
@@ -1629,6 +1664,7 @@ export class AppShell extends LitElement implements ViewHost {
   }
 
   override disconnectedCallback(): void {
+    window.removeEventListener('pageshow', this.onPageShow)
     this.stopResendTicker()
     this.footerObserver?.disconnect()
     this.footerObserver = undefined
@@ -2211,6 +2247,7 @@ export class AppShell extends LitElement implements ViewHost {
       // account put here is removed, and goes with it if asked.
       await this.projects.defaultProjectSettled()
       await (this.signOutOf ?? endSession)(this.removeLocalProjects)
+      this.billingFollowOwed = undefined
       this.session = 'signed-out'
     } finally {
       // Cleared only once the session reads `signed-out`, which every trigger site checks.
@@ -2438,21 +2475,28 @@ export class AppShell extends LitElement implements ViewHost {
    *
    * The write goes through {@link profileWrites} with a ticket taken before the fetch, so an
    * answer older than the cached one is skipped rather than written over it (#500, #501).
+   *
+   * @returns `false` when no profile came back: no token, so nothing was asked, or a 401. A
+   *   failed request is `true`, as is an answer for an account that has since left: something was
+   *   heard, so a follow-up schedule goes on rather than being owed again.
    */
-  private async rereadProfile(): Promise<void> {
+  private async rereadProfile(): Promise<boolean> {
     // Dropped if the account signed out meanwhile: its answer belongs to the account that left.
     const generation = this.projects.generation
     const current = () => this.projects.isCurrent(generation)
     const write = this.profileWrites.ticket(current)
     try {
       const fresh = await (this.readProfile ?? (() => profile().read()))()
-      if (fresh === undefined || !current()) return
+      if (fresh === undefined) return false
+      if (!current()) return true
       await write(cachedProfileOf(fresh, new Date().toISOString()))
       // Skipped too: the newer answer's own refresh may still be under way, and a caller that
       // awaits this (Keep) must not finish before the facts show what is cached (#501).
       if (current()) await this.projects.refresh(false)
+      return true
     } catch {
       // The cached plan stays; the next startup or profile refresh corrects it.
+      return true
     }
   }
 

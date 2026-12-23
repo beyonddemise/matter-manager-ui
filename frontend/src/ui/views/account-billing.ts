@@ -341,7 +341,8 @@ function paymentProblem(billing: Billing, portal: string): TemplateResult | type
 function returnNote(back: BillingReturn): TemplateResult {
   const { flow, how } = back
   const text = billingReturnText(back)
-  // One attribute per flow, so a test and the e2e suite tell the two notes apart.
+  if (flow === 'portal') return html`<p data-portal-return>${text}</p>`
+  // One attribute per flow, so a test and the e2e suite tell the notes apart.
   const checkout = flow === 'checkout'
   if (how === 'unconfirmed')
     return html`<wa-callout variant="warning" data-checkout-return>

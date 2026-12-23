@@ -199,7 +199,18 @@ export function returnNoteStands(back: BillingReturn, billing: Billing | undefin
  * live region both read them here.
  */
 export function billingReturnText(back: BillingReturn): string {
-  return back.flow === 'checkout' ? checkoutReturnText(back.how) : changeReturnText(back.how)
+  switch (back.flow) {
+    case 'checkout':
+      return checkoutReturnText(back.how)
+    case 'change':
+      return changeReturnText(back.how)
+    case 'portal':
+      // Not a thank-you: Stripe does not say whether anything was done there. It explains a page
+      // that may still show the old state for a moment, a cancellation especially.
+      return msg(
+        'Changes you made in Stripe show here as soon as Stripe confirms them, usually within a minute.',
+      )
+  }
 }
 
 /** Which Stripe page the browser came back from, and how it left it. */
@@ -212,23 +223,35 @@ export type BillingReturn =
   | { readonly flow: 'checkout'; readonly how: 'success' | 'cancel' | 'unconfirmed' }
   /** From a Portal plan-change flow. No `unconfirmed`: no one field tells the new state from the old. */
   | { readonly flow: 'change'; readonly how: 'success' | 'cancel' }
+  /**
+   * From the Portal home (payment method, invoices, cancelling; #491). Stripe says nothing about
+   * what was done there, so there is only the one `how`.
+   */
+  | { readonly flow: 'portal'; readonly how: 'return' }
 
 /**
  * The query keys Stripe's return appends to the account page's URL, one per flow: the backend's
- * `STRIPE_RETURN_URL` with `checkout=…` after Checkout, and `change=…` after a Portal flow (the
- * Portal's own back link sends `change=cancel`).
+ * `STRIPE_RETURN_URL` with `checkout=…` after Checkout, `change=…` after a Portal flow (the
+ * Portal's own back link sends `change=cancel`), and `portal=return` from the Portal home
+ * (backend #201).
  *
  * why one table: this is the client's whole dependence on how Stripe comes back. The end-to-end
  * suite drives these keys against a mocked Stripe only; the go-live smoke test against Stripe's
  * test mode (#495) is what confirms them. If Stripe comes back with other words, they change here.
  */
-export const BILLING_RETURN_KEYS: readonly BillingReturn['flow'][] = ['checkout', 'change']
+export const BILLING_RETURN_KEYS: readonly BillingReturn['flow'][] = [
+  'checkout',
+  'change',
+  'portal',
+]
 
 /** The return a query carries, or `undefined` when it carries none this build reads. */
 export function billingReturnOf(query: URLSearchParams): BillingReturn | undefined {
   for (const flow of BILLING_RETURN_KEYS) {
     const how = query.get(flow)
-    if (how === 'success' || how === 'cancel') return { flow, how }
+    if (flow === 'portal') {
+      if (how === 'return') return { flow, how }
+    } else if (how === 'success' || how === 'cancel') return { flow, how }
   }
   return undefined
 }

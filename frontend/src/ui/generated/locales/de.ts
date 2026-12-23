@@ -34,6 +34,7 @@
 's06ccd73f827bbe38': str`Die Pläne dieses Projekts machen das Archiv größer als ${0} MB. Entfernen oder vereinfachen Sie einen großen Plan und versuchen Sie es dann erneut. Es wurde nichts heruntergeladen.`,
 's076c0c69ea9cfd5d': `Synchronisieren`,
 's0815167fb1d68b0c': `Standardkopplung`,
+'s0886587aa1c5ad61': `Was Sie bei Stripe geändert haben, erscheint hier, sobald Stripe es bestätigt, meist innerhalb einer Minute.`,
 's08d66fafa85262c2': `Geben Sie dem Projekt einen Namen.`,
 's0921904a26cb7e76': `Nur der Eigentümer oder ein Verwalter kann das ändern`,
 's0bb3051313c3ec34': `Jemanden einladen`,

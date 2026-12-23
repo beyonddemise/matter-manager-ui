@@ -285,17 +285,24 @@ describe('the return from a Stripe page (#433)', () => {
     ['change=success', { flow: 'change', how: 'success' }],
     ['change=cancel', { flow: 'change', how: 'cancel' }],
     ['change=success&tab=1', { flow: 'change', how: 'success' }],
+    // #491: the Portal home's own way back (backend #201).
+    ['portal=return', { flow: 'portal', how: 'return' }],
   ])('reads %s', (query, expected) => {
     expect(billingReturnOf(new URLSearchParams(query))).toEqual(expected)
   })
 
   // `unconfirmed` is the shell's own verdict after the rereads (#492): a URL cannot claim it.
-  it.each(['', 'change=maybe', 'checkout=', 'tab=1', 'checkout=unconfirmed'])(
-    'reads nothing from "%s"',
-    (query) => {
-      expect(billingReturnOf(new URLSearchParams(query))).toBeUndefined()
-    },
-  )
+  it.each([
+    '',
+    'change=maybe',
+    'checkout=',
+    'tab=1',
+    'checkout=unconfirmed',
+    'portal=success',
+    'portal=',
+  ])('reads nothing from "%s"', (query) => {
+    expect(billingReturnOf(new URLSearchParams(query))).toBeUndefined()
+  })
 })
 
 describe('the subscription on the profile', () => {
