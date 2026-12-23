@@ -4825,6 +4825,69 @@ describe('plan changes (#433)', () => {
     expect(await settled(profileRead.heard)).toBe(before + 1 + 3)
   })
 
+  // A restore over an owed Checkout follow-up is the page Checkout came back to: the Checkout
+  // follow-up already serves it, and keeps its note for a payment that never shows (#512 review).
+  it('keeps an owed Checkout follow-up through a restore, and its note when the payment never shows', async () => {
+    forgetTokens()
+    window.location.hash = '#/account?checkout=success'
+    const { refresher, again } = refresherOnDemand()
+    const profileRead = tokenBoundRead()
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'free' }),
+      billing: selling(),
+      readProfile: profileRead.read,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+
+    rememberAccessToken({ accessToken: 'renewed', expiresIn: 3600 })
+    again()
+    await waitUntil(
+      () => element.billingReturn?.how === 'unconfirmed',
+      'the payment that never showed was not said',
+    )
+  })
+
+  // A read in flight when the session ends answers for a session that is gone (#512 review).
+  it('does not owe rereads again for a session that ended while one was in flight', async () => {
+    rememberAccessToken({ accessToken: 'restored', expiresIn: 3600 })
+    const { refresher, again, end } = refresherOnDemand()
+    let hold: Promise<void> | undefined
+    let release = () => {}
+    const profileRead = tokenBoundRead()
+    const read = vi.fn(async () => {
+      if (hold !== undefined) await hold
+      return profileRead.read()
+    })
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home' }),
+      readProfile: read,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const before = await settled(profileRead.heard)
+    hold = new Promise((resolve) => {
+      release = resolve
+    })
+    const calls = read.mock.calls.length
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    await waitUntil(() => read.mock.calls.length > calls, 'the restore’s reread never began')
+    end()
+    await waitUntil(() => !signedIn(element), 'the session never ended')
+    hold = undefined
+    release()
+    // The read answers, and its loop goes on, before the next session's token exists: a 401
+    // arrives long before anyone signs in again.
+    await read.mock.results.at(-1)?.value
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    rememberAccessToken({ accessToken: 'next', expiresIn: 3600 })
+    again()
+    await waitUntil(() => signedIn(element), 'never signed in again')
+    expect(await settled(profileRead.heard)).toBe(before)
+  })
+
   it('does not reread on an ordinary page load', async () => {
     rememberAccessToken({ accessToken: 'loaded', expiresIn: 3600 })
     const readProfile = vi.fn(async () => serverProfile({ plan: 'home' }))

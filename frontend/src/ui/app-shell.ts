@@ -694,10 +694,13 @@ export class AppShell extends LitElement implements ViewHost {
    *
    * why it may wait: a page frozen in the cache can come back with its access token expired, and
    * a read then sends nothing. The follow-up stays owed until `refreshed` renews the token.
+   *
+   * why `??=`: a follow-up already owed is a return to this same page, Checkout's included. It
+   * serves the restore too, and only it keeps Checkout's note for a payment that never shows.
    */
   private readonly onPageShow = (event: PageTransitionEvent) => {
     if (!event.persisted || this.session !== 'signed-in') return
-    this.billingFollowOwed = { flow: 'portal', how: 'return' }
+    this.billingFollowOwed ??= { flow: 'portal', how: 'return' }
     if (accessToken() !== undefined) this.followBillingReturn()
   }
 
@@ -846,10 +849,13 @@ export class AppShell extends LitElement implements ViewHost {
         await new Promise((resolve) => setTimeout(resolve, wait))
         if (!this.projects.isCurrent(generation)) return
         const heard = await this.rereadProfile()
+        // A session that ended during the read owes nothing: the next one must not pay its debt.
+        if (!this.projects.isCurrent(generation)) return
         // why: the token can expire between two reads, and a read then asks nothing. The
-        // follow-up is owed again, whole, and the next `refreshed` runs it (#512 review).
+        // follow-up is owed again, whole, and the next `refreshed` runs it (#512 review). A newer
+        // one owed meanwhile stands: it is the later return to this page.
         if (!heard && accessToken() === undefined) {
-          this.billingFollowOwed = owed
+          this.billingFollowOwed ??= owed
           return
         }
         // A subscription that can charge is the new one: an ended one (a returning customer's
