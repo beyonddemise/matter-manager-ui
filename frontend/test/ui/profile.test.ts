@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CachedProfile, LocalCache } from '../../src/data/index.js'
 import {
   cachedAccount,
@@ -13,6 +13,7 @@ import {
   profileApi,
   resolveProfileLocale,
 } from '../../src/ui/profile.js'
+import { orderedProfileWrites } from '../../src/ui/profile-writes.js'
 import { forgetTokens, rememberAccessToken } from '../../src/ui/tokens.js'
 
 const PROFILE: Profile = {
@@ -176,6 +177,97 @@ describe('resolving the locale to render with', () => {
     await settled()
 
     expect(writes[0]).toMatchObject({ sub: 'google|1234', locale: 'de', name: 'Ada' })
+  })
+
+  it('does not cache its answer over a newer one written while it was in flight (#501)', async () => {
+    // Startup's read has no timeout. If it answers after a reread that followed a plan change,
+    // its older profile must not replace the newer one: the ticket is taken before the fetch.
+    const { cache, writes } = fakeCache()
+    const ordered = orderedProfileWrites(() => cache)
+    let answer = (_profile: Profile) => {}
+    const held = {
+      read: () =>
+        new Promise<Profile>((resolve) => {
+          answer = resolve
+        }),
+      update: async () => PROFILE,
+    }
+
+    await resolveProfileLocale(held, cache, () => {}, undefined, undefined, ordered)
+    await ordered.ticket()({ sub: 'google|1234', plan: 'home', fetchedAt: 'newer' })
+    answer({ ...PROFILE, plan: 'pro' })
+    await settled()
+
+    expect(writes.map((written) => written.plan)).toEqual(['home'])
+  })
+
+  it('applies the locale of the answer that won, not its own, when a newer one is cached (#501)', async () => {
+    // A locale chosen on another device reaches this one through whichever answer is newest.
+    // Startup's older answer must not switch the page back, nor leave the newer locale unapplied.
+    const { cache } = fakeCache()
+    const ordered = orderedProfileWrites(() => cache)
+    let answer = (_profile: Profile) => {}
+    const held = {
+      read: () =>
+        new Promise<Profile>((resolve) => {
+          answer = resolve
+        }),
+      update: async () => PROFILE,
+    }
+    const onChange = vi.fn()
+    const onCached = vi.fn()
+
+    await resolveProfileLocale(held, cache, onChange, undefined, onCached, ordered)
+    await ordered.ticket()({ sub: 'google|1234', locale: 'en', fetchedAt: 'newer' })
+    answer({ ...PROFILE, locale: 'de' })
+    await settled()
+
+    expect(onChange.mock.calls).toEqual([['en']])
+    // Not reported as cached: the newer writer already said so for its own answer.
+    expect(onCached).not.toHaveBeenCalled()
+  })
+
+  it('applies "auto" when the answer that won set the locale back to automatic (#501)', async () => {
+    // `auto` is cached as no locale at all; that still means "follow the browser", not "unknown".
+    const { cache } = fakeCache({ sub: 'google|1234', locale: 'de', fetchedAt: 'before' })
+    const ordered = orderedProfileWrites(() => cache)
+    let answer = (_profile: Profile) => {}
+    const held = {
+      read: () =>
+        new Promise<Profile>((resolve) => {
+          answer = resolve
+        }),
+      update: async () => PROFILE,
+    }
+    const onChange = vi.fn()
+
+    await resolveProfileLocale(held, cache, onChange, undefined, undefined, ordered)
+    await ordered.ticket()({ sub: 'google|1234', fetchedAt: 'newer' })
+    answer({ ...PROFILE, locale: 'de' })
+    await settled()
+
+    expect(onChange.mock.calls).toEqual([['auto']])
+  })
+
+  it('applies nothing when the answer that won holds a locale this build does not know (#501)', async () => {
+    const { cache } = fakeCache({ sub: 'google|1234', locale: 'de', fetchedAt: 'before' })
+    const ordered = orderedProfileWrites(() => cache)
+    let answer = (_profile: Profile) => {}
+    const held = {
+      read: () =>
+        new Promise<Profile>((resolve) => {
+          answer = resolve
+        }),
+      update: async () => PROFILE,
+    }
+    const onChange = vi.fn()
+
+    await resolveProfileLocale(held, cache, onChange, undefined, undefined, ordered)
+    await ordered.ticket()({ sub: 'google|1234', locale: 'fr', fetchedAt: 'newer' })
+    answer({ ...PROFILE, locale: 'en' })
+    await settled()
+
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it('caches the plan and the limit the server reported', async () => {

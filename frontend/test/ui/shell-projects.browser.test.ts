@@ -50,6 +50,7 @@ import type { SyncableProject } from '../../src/ui/sync/manager.js'
 import '../../src/ui/styles/app.css'
 import type { BillingApi } from '../../src/ui/billing.js'
 import type { Profile } from '../../src/ui/profile.js'
+import type { ProfileWrites } from '../../src/ui/profile-writes.js'
 import type { Probe } from '../../src/ui/startup.js'
 import type { ProjectsView } from '../../src/ui/views/projects.js'
 import type { WaitlistApi, WaitlistOutcome } from '../../src/ui/waitlist.js'
@@ -3060,6 +3061,80 @@ describe('upgrading', () => {
     expect(waitlist.calls).toEqual([{ kind: 'leave' }])
   })
 
+  it('keeps a joined waitlist when a reread sent during the join answers after it (#501)', async () => {
+    // The join's reply is the server's state after the change. A profile read sent while the
+    // join was in flight may have been served before the server applied it; landing later, it
+    // must not take the request away again.
+    let answerJoin = (_outcome: WaitlistOutcome) => {}
+    const waitlist = fakeWaitlist(
+      () =>
+        new Promise<WaitlistOutcome>((resolve) => {
+          answerJoin = resolve
+        }),
+    )
+    let answerRead = () => {}
+    const readHeld = new Promise<void>((resolve) => {
+      answerRead = resolve
+    })
+    let reads = 0
+    const joined = { plan: 'free', projectLimit: 1, planRequested: 'home' } as const
+    // The first read is served before the server applied the join; a later one, after it.
+    const readProfile = vi.fn(async () => {
+      reads += 1
+      if (reads > 1) return serverProfile({ ...joined, requestedAt: 'marker' })
+      const before = serverProfile({ plan: 'free', projectLimit: 1 })
+      await readHeld
+      return before
+    })
+    // Every profile the cache was given, in order: what landed, not only what is left.
+    const written: (string | undefined)[] = []
+    const base = isolatedProjectStore()
+    const store = {
+      ...base,
+      cache: () => {
+        const cache = base.cache()
+        return {
+          ...cache,
+          writeProfile: async (fresh: CachedProfile) => {
+            await cache.writeProfile(fresh)
+            written.push(fresh.planRequested)
+          },
+        }
+      },
+    }
+    const { element } = await mount({
+      store,
+      cachedProfile: profile({ plan: 'free', projectLimit: 1 }),
+      waitlist: waitlist.api,
+      readProfile,
+    })
+    const dialog = await openUpgrade(element)
+    await waitUntil(() => dialog.querySelector('[data-join="home"]') !== null, 'no Home to join')
+    ;(dialog.querySelector('[data-join="home"]') as HTMLElement).click()
+    await waitUntil(() => waitlist.calls.length === 1, 'never joined')
+
+    window.location.hash = '#/account'
+    await waitUntil(() => reads === 1, 'the account page never reread the profile')
+    answerJoin({ kind: 'done', profile: serverProfile({ ...joined, requestedAt: AT }) })
+    await waitUntil(
+      async () => (await store.cache().readProfile())?.planRequested === 'home',
+      'the join never reached the cache',
+    )
+
+    answerRead()
+    // Writes take turns, so once a later reread's answer is cached, the held one has had its turn.
+    window.location.hash = '#/'
+    await waitUntil(() => element.querySelector('account-view') === null, 'the account page stayed')
+    window.location.hash = '#/account'
+    await waitUntil(
+      async () => (await store.cache().readProfile())?.requestedAt === 'marker',
+      'the later reread never reached the cache',
+    )
+
+    // From the join on (the mount seeds the cache first): the held answer never landed.
+    expect(written.slice(written.indexOf('home'))).toEqual(['home', 'home'])
+  })
+
   it('shows a date it cannot read as it is', async () => {
     const { element } = await mount({
       cachedProfile: profile({
@@ -4241,6 +4316,173 @@ describe('plan changes (#433)', () => {
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(account(element)?.querySelector('[data-keep-plan]')).not.toBeNull()
     expect(readProfile).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps Keep when startup’s profile read answers after the change’s reread (#501)', async () => {
+    // Startup's own `GET /profile` has no timeout. Held here until a refused change has reread
+    // the profile and Keep is up, its older answer must not be cached over the newer one.
+    window.location.hash = '#/account'
+    const store = isolatedProjectStore()
+    let scheduled = false
+    let releaseStartup = () => {}
+    const startupAnswered = new Promise<void>((resolve) => {
+      releaseStartup = resolve
+    })
+    const stale = profile({ plan: 'pro', billing: ACTIVE, account: RENEWING_PRO })
+    let startupDone: Promise<void> = Promise.resolve()
+    let startupOutcome: unknown
+    // Shaped like `followProfileLocale`: a ticket when the request starts, if the shell gives a
+    // writer; a direct write otherwise.
+    const followLocale = async (
+      _onLocale: unknown,
+      onCached?: () => void,
+      _fetch?: unknown,
+      writes?: ProfileWrites,
+    ) => {
+      const write =
+        writes?.ticket() ?? ((fresh: CachedProfile) => store.cache().writeProfile(fresh))
+      startupDone = (async () => {
+        await startupAnswered
+        startupOutcome = await write(stale)
+        if (startupOutcome !== 'skipped') onCached?.()
+      })()
+      return undefined
+    }
+    const { element } = await mount({
+      store,
+      cachedProfile: stale,
+      followLocale,
+      billing: selling({
+        change: vi.fn(async () => {
+          scheduled = true
+          return { kind: 'change-pending' } as const
+        }),
+      }),
+      readProfile: vi.fn(async () =>
+        serverProfile({
+          plan: 'pro',
+          billing: ACTIVE,
+          account: scheduled ? DOWNGRADING : RENEWING_PRO,
+        }),
+      ),
+    })
+    await waitUntil(
+      () => account(element)?.querySelector('[data-change="home"]') !== null,
+      'no Change to Home',
+    )
+    ;(element.querySelector('account-view [data-change="home"]') as HTMLElement).click()
+    await waitUntil(
+      () => account(element)?.querySelector('[data-keep-plan]') !== null,
+      'Keep never appeared',
+    )
+
+    releaseStartup()
+    await startupDone
+    await element.updateComplete
+
+    expect(startupOutcome).toBe('skipped')
+    expect(account(element)?.querySelector('[data-keep-plan]')).not.toBeNull()
+  })
+
+  it('never caches startup’s profile when it answers after a sign-out (#501)', async () => {
+    // Sign-out destroys the cache; an answer for the account that left, written after it, would
+    // be read by whoever signs in next on this browser.
+    const store = isolatedProjectStore()
+    let releaseStartup = () => {}
+    const startupAnswered = new Promise<void>((resolve) => {
+      releaseStartup = resolve
+    })
+    let started = false
+    let startupDone: Promise<void> = Promise.resolve()
+    let startupOutcome: unknown
+    const late = { ...profile({ plan: 'pro' }), fetchedAt: 'late-startup' }
+    const followLocale = async (
+      _onLocale: unknown,
+      _onCached?: () => void,
+      _fetch?: unknown,
+      writes?: ProfileWrites,
+    ) => {
+      const write =
+        writes?.ticket() ?? ((fresh: CachedProfile) => store.cache().writeProfile(fresh))
+      started = true
+      startupDone = (async () => {
+        await startupAnswered
+        startupOutcome = await write(late).catch(() => 'refused')
+      })()
+      return undefined
+    }
+    const { element, signOutOf } = await mount({
+      store,
+      cachedProfile: profile({ plan: 'pro' }),
+      followLocale,
+    })
+    await waitUntil(() => started, 'startup never asked for the profile')
+
+    await waitUntil(() => element.querySelector('nav [data-sign-out]') !== null, 'not in the menu')
+    ;(element.querySelector('nav [data-sign-out]') as HTMLElement).click()
+    await waitUntil(() => element.querySelector('[data-confirm-sign-out]') !== null, 'no dialog')
+    ;(element.querySelector('[data-confirm-sign-out]') as HTMLElement).click()
+    await waitUntil(
+      () => (signOutOf as ReturnType<typeof vi.fn>).mock.calls.length > 0,
+      'never signed out',
+    )
+
+    releaseStartup()
+    await startupDone
+
+    expect(startupOutcome).toBe('skipped')
+    expect((await store.cache().readProfile())?.fetchedAt).not.toBe('late-startup')
+  })
+
+  it('lets a skipped reread finish only after the facts are read again (#501)', async () => {
+    // A reread whose answer lost to a newer one still re-reads the facts before it resolves:
+    // Keep awaits its reread, and must not say "done" while the page can show the old plan.
+    window.location.hash = '#/'
+    let calls = 0
+    let answerFirst = () => {}
+    const firstHeld = new Promise<void>((resolve) => {
+      answerFirst = resolve
+    })
+    const readProfile = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) await firstHeld
+      return serverProfile({ plan: 'pro', billing: ACTIVE, account: RENEWING_PRO })
+    })
+    const { element } = await mount({ cachedProfile: profile({ plan: 'pro' }), readProfile })
+    // Private by design; reached here because the race needs two rereads at chosen moments.
+    const shell = element as unknown as {
+      rereadProfile(): Promise<void>
+      projects: { refresh(silent: boolean): Promise<void> }
+    }
+    // Taken before the spy wraps it, so the held call can hand on without re-entering the spy.
+    const real = shell.projects.refresh.bind(shell.projects)
+    const refresh = vi.spyOn(shell.projects, 'refresh')
+
+    const first = shell.rereadProfile()
+    await waitUntil(() => calls === 1, 'the first reread never asked')
+    await shell.rereadProfile()
+    // Hold the skipped reread's own refresh, to see that it waits for it to finish.
+    let releaseRefresh = () => {}
+    refresh.mockImplementationOnce(async (silent) => {
+      await new Promise<void>((resolve) => {
+        releaseRefresh = resolve
+      })
+      return real(silent)
+    })
+    let settled = false
+    void first.then(() => {
+      settled = true
+    })
+    const afterSecond = refresh.mock.calls.length
+    answerFirst()
+    await waitUntil(() => refresh.mock.calls.length === afterSecond + 1, 'never read the facts')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(settled).toBe(false)
+
+    releaseRefresh()
+    await first
+    expect(settled).toBe(true)
+    expect(refresh.mock.calls.length).toBe(afterSecond + 1)
   })
 
   it('does not hold a reread behind an earlier one that never answers (#500)', async () => {
