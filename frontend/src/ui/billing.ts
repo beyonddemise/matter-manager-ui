@@ -183,6 +183,18 @@ export function changeReturnText(how: 'success' | 'cancel'): string {
 }
 
 /**
+ * Whether a return note still says something true, given the billing the page now has. Only the
+ * `unconfirmed` warning can go stale: once a read (the account page's own, after the shell's rereads
+ * gave up) shows a subscription that grants the plan, the payment has shown. A subscription that
+ * charges without granting (`incomplete`, `paused`) has not given the reader their plan, so the
+ * advice to reload or write in stands. The account page and the shell's live region both ask this,
+ * so the reader never hears a warning the page no longer shows.
+ */
+export function returnNoteStands(back: BillingReturn, billing: Billing | undefined): boolean {
+  return back.how !== 'unconfirmed' || billing === undefined || !grantsPlan(billing)
+}
+
+/**
  * The words for a return, whichever flow it was: the note on the account page and the shell's
  * live region both read them here.
  */

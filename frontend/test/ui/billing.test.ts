@@ -10,6 +10,7 @@ import {
   paymentDueOf,
   pendingChangeOf,
   resolveBillingOffer,
+  returnNoteStands,
 } from '../../src/ui/billing.js'
 import { forgetTokens, rememberAccessToken } from '../../src/ui/tokens.js'
 
@@ -480,5 +481,27 @@ describe('a payment that did not go through (#429)', () => {
     expect(paymentDueOf(billing('unpaid'))).toBe(false)
     expect(paymentDueOf(billing('canceled'))).toBe(false)
     expect(paymentDueOf(undefined)).toBe(false)
+  })
+})
+
+describe('whether a return note still stands (#492)', () => {
+  const unconfirmed = { flow: 'checkout', how: 'unconfirmed' } as const
+  it.each([
+    ['no billing yet', undefined, true],
+    ['an incomplete payment, which charges but grants nothing', 'incomplete', true],
+    ['a paused subscription', 'paused', true],
+    ['an ended one', 'canceled', true],
+    ['an active subscription, so the plan is there', 'active', false],
+    ['a trial, which grants the plan', 'trialing', false],
+    ['past due, which still grants it', 'past_due', false],
+  ] as const)('the unconfirmed warning with %s: %s', (_, status, stands) => {
+    const billing = status === undefined ? undefined : { status, cancelAtPeriodEnd: false }
+    expect(returnNoteStands(unconfirmed, billing)).toBe(stands)
+  })
+
+  it('keeps every other note, whatever the billing says', () => {
+    const active = { status: 'active', cancelAtPeriodEnd: false } as const
+    expect(returnNoteStands({ flow: 'checkout', how: 'success' }, active)).toBe(true)
+    expect(returnNoteStands({ flow: 'change', how: 'cancel' }, active)).toBe(true)
   })
 })

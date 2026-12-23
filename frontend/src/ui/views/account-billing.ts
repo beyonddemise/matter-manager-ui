@@ -42,9 +42,9 @@ import {
   type Billing,
   type BillingReturn,
   billingReturnText,
-  canCharge,
   grantsPlan,
   type PendingChange,
+  returnNoteStands,
   type SessionOutcome,
   type UndoOutcome,
 } from '../billing.js'
@@ -466,11 +466,8 @@ export function renderBilling(
     stated,
     planned.some((action) => action.kind === 'portal' && action.cancels === true),
   )
-  // A warning that the payment never showed is wrong once a later read (the account page's own,
-  // after the shell's rereads gave up) shows a subscription that can charge: the plan is there.
-  const settled = state.billingReturn?.how === 'unconfirmed' && canCharge(billing)
-  const note =
-    state.billingReturn === undefined || settled ? nothing : returnNote(state.billingReturn)
+  const back = state.billingReturn
+  const note = back === undefined || !returnNoteStands(back, billing) ? nothing : returnNote(back)
   // The problem counts: a refused Checkout can empty the offer behind it (`not-offered` reloads
   // it), and the reader must still hear why the press did nothing.
   if (

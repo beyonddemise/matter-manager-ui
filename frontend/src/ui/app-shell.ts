@@ -16,6 +16,7 @@ import {
   billingReturnText,
   canCharge,
   resolveBillingOffer,
+  returnNoteStands,
   type SessionOutcome,
   type UndoOutcome,
 } from './billing.js'
@@ -747,14 +748,17 @@ export class AppShell extends LitElement implements ViewHost {
    * content a live region already holds when it appears is not announced (WCAG 4.1.3).
    *
    * why the checks inside: that render can wait on the account view's lazy import, and by the
-   * time it lands the session may have ended or another note replaced this one. Only the note
-   * still on the page, in the same session, is said.
+   * time it lands the session may have ended, another note replaced this one, or a read shown
+   * the plan ({@link returnNoteStands}). Only the note still on the page, in the same session, is
+   * said.
    */
   private announceBillingReturn(back: BillingReturn): void {
     const said = billingReturnText(back)
     const generation = this.projects.generation
     void this.updateComplete.then(() => {
       if (!this.projects.isCurrent(generation) || this.billingReturn !== back) return
+      // Nor a warning the page has already dropped (a read meanwhile shows the plan).
+      if (!returnNoteStands(back, this.projects.facts?.billing)) return
       this.announcement = said
     })
   }
