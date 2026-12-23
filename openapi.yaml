@@ -1623,6 +1623,35 @@ paths:
                 anyOf:
                   - $ref: '#/components/schemas/EntitlementsUnavailable'
                   - $ref: '#/components/schemas/Problem'
+  /customer/meta:
+    get:
+      operationId: getCustomerMeta
+      tags:
+        - admin
+      summary: The deployment's Stripe set-up and mode, for the admin
+      description: >
+        Facts about this deployment the admin shows beside the accounts (#202):
+        whether Stripe billing is configured, and whether its key is a live-mode
+        or a test-mode key, so an operator can tell a test backend from a live
+        one. Read off the configured key; Stripe is not called. The same gate as
+        `GET /customer`.
+      responses:
+        '200':
+          description: The deployment's Stripe set-up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerMeta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >-
+            The caller does not hold the `customerservice` role; the same
+            refusal as `GET /customer`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/NotAnOperator'
   /customer/complimentary:
     put:
       operationId: grantComplimentary
@@ -5415,6 +5444,53 @@ components:
             entry.
           items:
             $ref: '#/components/schemas/HistoryEntry'
+        stripeCustomerId:
+          type: string
+          description: >-
+            The account's Stripe customer (`cus_...`, #202), for opening it in
+            the Stripe Dashboard. Absent when the account was never linked to
+            one.
+        stripeSubscriptionIds:
+          type: array
+          description: >-
+            The Stripe subscriptions on record for that customer (#202): the one
+            the plan follows (possibly ended), from the record, not asked of
+            Stripe. Empty without one; absent exactly when `stripeCustomerId`
+            is.
+          items:
+            type: string
+        livemode:
+          type: boolean
+          description: >-
+            Whether that customer is in Stripe's live mode (#202), for choosing
+            the live or the test Dashboard. Today the deployment's mode (`GET
+            /customer/meta`): a deployment's key sees only customers of its own
+            mode. Once the record stores the mode Stripe reported at link time
+            (#194), that stored mode is reported instead. Absent without
+            `stripeCustomerId`, or when the mode is unknown.
+    CustomerMeta:
+      type: object
+      description: The answer of `GET /customer/meta` (#202).
+      required:
+        - stripe
+      properties:
+        stripe:
+          type: object
+          required:
+            - configured
+            - livemode
+          properties:
+            configured:
+              type: boolean
+              description: Whether the billing routes are served (Stripe fully configured).
+            livemode:
+              type:
+                - boolean
+                - 'null'
+              description: >-
+                Whether the configured `STRIPE_SECRET_KEY` is a live-mode key
+                (`sk_live_`, `rk_live_`); false for a test-mode or sandbox key;
+                null without a key or when its mode cannot be told.
     HistoryEntry:
       type: object
       description: >
