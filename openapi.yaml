@@ -5536,11 +5536,11 @@ components:
           type: boolean
           description: >-
             Whether that customer is in Stripe's live mode (#202), for choosing
-            the live or the test Dashboard. Today the deployment's mode (`GET
-            /customer/meta`): a deployment's key sees only customers of its own
-            mode. Once the record stores the mode Stripe reported at link time
-            (#194), that stored mode is reported instead. Absent without
-            `stripeCustomerId`, or when the mode is unknown.
+            the live or the test Dashboard: the mode Stripe reported when the
+            customer was linked (#194), or for a customer linked before that the
+            deployment's mode (`GET /customer/meta`), as a deployment's key sees
+            only customers of its own mode. Absent without `stripeCustomerId`,
+            or when the mode is unknown.
     CustomerMeta:
       type: object
       description: The answer of `GET /customer/meta` (#202).
@@ -5603,10 +5603,15 @@ components:
 
             `welcome-sent`, `ending-mailed` (the mail naming the day a paid
             subscription ends went out; one per subscription it named, `endsAt`
-            is that day, #181). Later issues add events; the set is open.
+            is that day, #181), `stripe-customer-unlinked` (the account's Stripe
+            customer was forgotten because Stripe deleted it or no longer knows
+            it; the next Checkout creates a fresh one; no `by`, `note` says why,
+            #195). Later issues add events; the set is open.
         note:
           type: string
-          description: The operator's note, when the change carries one.
+          description: >-
+            The operator's note, when the change carries one; for
+            `stripe-customer-unlinked`, why the customer was forgotten.
         plan:
           type: string
           enum:
