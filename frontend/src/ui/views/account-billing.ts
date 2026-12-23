@@ -48,7 +48,7 @@ import {
   type SessionOutcome,
   type UndoOutcome,
 } from '../billing.js'
-import { type PlanPrices, periodicText, priceText } from '../billing-price.js'
+import { type PlanPrices, priceText } from '../billing-price.js'
 import { getLocale } from '../i18n/localization.js'
 import { type PlanAction, planActions } from '../plan-actions.js'
 import type { SessionState } from '../session.js'
@@ -271,15 +271,19 @@ function headlineText(account: Account): string {
  *   after it.
  * - **Changing:** that nothing more is paid for the current plan; and, when the new plan is
  *   paid, its price from the day of the change (`nextPayment` is then the new plan's).
+ *
+ * why no period: `nextPayment` has none in the contract, and today's offer is no stand-in. The
+ * subscription can be on an older Price than the one on sale, and a period taken from the offer
+ * could misstate it (#513 review). Before #493 this said "per month", always.
  */
-function paymentText(account: Account, prices: PlanPrices): string | undefined {
+function paymentText(account: Account): string | undefined {
   const payment = account.nextPayment
   if (account.state === 'renewing') {
     if (account.freeUntil !== undefined) {
       const until = utcDayText(account.freeUntil)
       if (payment === undefined) return msg(str`Free until ${until}`)
-      // The period is the plan's Price's (#493); without one, the amount stands alone.
-      const amount = periodicText(amountText(payment), prices[account.plan])
+      // The amount alone: see the note on `paymentText`.
+      const amount = amountText(payment)
       return msg(str`Free until ${until}, then ${amount}`)
     }
     return payment === undefined ? undefined : nextPaymentText(payment)
@@ -288,9 +292,7 @@ function paymentText(account: Account, prices: PlanPrices): string | undefined {
   const plan = planName(account.plan)
   if (payment === undefined) return msg(str`No further payment for ${plan}.`)
   const from = day(payment.at)
-  // `nextPayment` is the new plan's now, so the period is that plan's Price's (#493).
-  const after = account.change?.plan
-  const amount = periodicText(amountText(payment), after === undefined ? undefined : prices[after])
+  const amount = amountText(payment)
   return msg(str`No further payment for ${plan}. From ${from}: ${amount}.`)
 }
 
@@ -300,12 +302,9 @@ function paymentText(account: Account, prices: PlanPrices): string | undefined {
  * Rendered whatever the deployment sells: a complimentary account on a deployment without Stripe
  * still has a state to state. Nothing from a backend that sends no state.
  */
-export function renderAccountState(
-  account: Account | undefined,
-  prices: PlanPrices = {},
-): TemplateResult | typeof nothing {
+export function renderAccountState(account: Account | undefined): TemplateResult | typeof nothing {
   if (account === undefined) return nothing
-  const payment = paymentText(account, prices)
+  const payment = paymentText(account)
   return html`<div data-account-state=${account.state} class="wa-stack wa-gap-xs">
     <p data-account-headline class="wa-heading-m">${headlineText(account)}</p>
     ${payment === undefined ? nothing : html`<p data-account-payment>${payment}</p>`}

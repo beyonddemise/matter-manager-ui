@@ -660,7 +660,7 @@ export class AccountView extends LitElement {
       <wa-card>
         <div class="wa-stack wa-gap-m">
           <h2>${msg('Plan')}</h2>
-          ${renderAccountState(this.accountState, this.prices)}
+          ${renderAccountState(this.accountState)}
           ${legacy}
           ${
             this.planMatrix === undefined

@@ -637,8 +637,8 @@ describe('the account state (#432)', () => {
         `Pro bis ${shownDay(AT, 'de')}, danach Home`,
       ],
       payment: [
-        `No further payment for Pro. From ${shownDay(AT)}: €9.00 / month.`,
-        `Für Pro fällt keine weitere Zahlung an. Ab ${shownDay(AT, 'de')}: 9,00 € / Monat.`,
+        `No further payment for Pro. From ${shownDay(AT)}: €9.00.`,
+        `Für Pro fällt keine weitere Zahlung an. Ab ${shownDay(AT, 'de')}: 9,00 €.`,
       ],
       buys: [],
       manages: true,
@@ -678,10 +678,7 @@ describe('the account state (#432)', () => {
       billing: { ...ACTIVE, status: 'trialing' },
       headline: ['Home', 'Home'],
       // A UTC day, so the same words in every time zone.
-      payment: [
-        'Free until Apr 30, 2027, then €9.00 / month',
-        'Kostenlos bis 30.04.2027, danach 9,00 € / Monat',
-      ],
+      payment: ['Free until Apr 30, 2027, then €9.00', 'Kostenlos bis 30.04.2027, danach 9,00 €'],
       buys: [],
       manages: true,
       warns: false,
@@ -1238,7 +1235,9 @@ describe('prices (#493)', () => {
     expect(cell('pro')).toBe('Complimentary')
   })
 
-  it('takes a yearly plan’s period from its Price', async () => {
+  // The next payment can be on an older Price than today's offer, and the contract's
+  // `nextPayment` has no period: the offer's would be a guess (#513 review).
+  it('states a payment’s amount alone, even when today’s offer prices the plan', async () => {
     const { el } = await account({
       plan: 'pro',
       offer: ['home', 'pro'],
@@ -1253,7 +1252,18 @@ describe('prices (#493)', () => {
       },
     })
     expect(text(el.querySelector('[data-account-payment]'))).toBe(
-      'Free until Apr 30, 2027, then €49.00 / year',
+      'Free until Apr 30, 2027, then €49.00',
     )
+  })
+
+  it('adds a price row to a published matrix that has none', async () => {
+    const el = await fixture(
+      html`<div>${renderPlanComparison('free', { free: { Projects: 1 }, home: { Projects: 3 }, pro: { Projects: 'Unlimited' } }, false, PRICES)}</div>`,
+    )
+    const cell = (plan: Plan) =>
+      text(el.querySelector(`[data-plan-table] [data-row="Price"] [data-plan="${plan}"]`))
+    expect(cell('free')).toBe('')
+    expect(cell('home')).toBe('€4.99 / month incl. VAT')
+    expect(cell('pro')).toBe('€49.00 / year incl. VAT')
   })
 })

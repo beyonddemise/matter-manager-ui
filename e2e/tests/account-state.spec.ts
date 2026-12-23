@@ -84,7 +84,7 @@ const states: ReadonlyArray<{
       periodEnd: NOON,
     },
     headline: 'Pro until Jan 14, 2027, then Home',
-    payment: 'No further payment for Pro. From Jan 14, 2027: €9.00 / month.',
+    payment: 'No further payment for Pro. From Jan 14, 2027: €9.00.',
     upgrade: false,
   },
   {
@@ -97,7 +97,7 @@ const states: ReadonlyArray<{
       nextPayment: { amount: 900, currency: 'eur', at: '2027-04-30T00:00:00Z' },
     },
     headline: 'Home',
-    payment: 'Free until Apr 30, 2027, then €9.00 / month',
+    payment: 'Free until Apr 30, 2027, then €9.00',
     upgrade: true,
   },
   {

@@ -208,19 +208,28 @@ function stripeExponent(code: string): number {
  * The scale is Stripe's ({@link stripeExponent}) and the display is `Intl`'s, so JPY 900 is
  * "¥900" and ISK 500 is "ISK 5". A code `Intl` does not know is shown as sent, marked as minor
  * units, rather than guessed at.
+ *
+ * why the fraction can be forced: `Intl` shows no decimals for HUF or ALL, though Stripe's
+ * amounts carry them, and would round HUF 1,500.50 to "HUF 1,501". An amount that is not a
+ * whole unit shows the digits Stripe scales by.
  */
 export function amountText(
   payment: Pick<NextPayment, 'amount' | 'currency'>,
   locale: string = getLocale(),
 ): string {
   const code = payment.currency.toUpperCase()
+  const exponent = stripeExponent(code)
+  const value = payment.amount / 10 ** exponent
+  const fraction = Number.isInteger(value)
+    ? {}
+    : { minimumFractionDigits: exponent, maximumFractionDigits: exponent }
   let format: Intl.NumberFormat
   try {
-    format = new Intl.NumberFormat(locale, { style: 'currency', currency: code })
+    format = new Intl.NumberFormat(locale, { style: 'currency', currency: code, ...fraction })
   } catch {
     return `${payment.amount} ${code} (minor units)`
   }
-  return format.format(payment.amount / 10 ** stripeExponent(code))
+  return format.format(value)
 }
 
 /**

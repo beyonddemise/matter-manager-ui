@@ -67,6 +67,12 @@ const PRICES: Readonly<Record<'free' | 'subscription' | 'complimentary', () => s
  */
 const MATRIX_PRICE_ROW = 'price'
 
+/**
+ * The label of a price row this page adds to a matrix that has none: the backend's own. Not
+ * localized, like the operator's other row labels beside it.
+ */
+const PRICE_ROW_LABEL = 'Price'
+
 /** Whether a matrix row label is the price row: compared without regard to case or edges. */
 const isPriceRow = (label: string): boolean => label.trim().toLowerCase() === MATRIX_PRICE_ROW
 
@@ -244,13 +250,19 @@ function matrixColumns(
  * A column with its price row saying `price`; every other row stays the operator's. A
  * complimentary account's own column (#432) says the plan is granted, since the account pays
  * nothing for it; a column with a Price on offer says the Price (#493).
+ *
+ * A matrix with no price row gets one, labelled as the backend's plans document labels it, so a
+ * Price on offer is stated wherever the plans are compared. Columns without a Price leave its
+ * cell empty, as `matrixLabels` leaves any row a column misses.
  */
 function withPrice(
   rows: Readonly<Record<string, string | number>>,
   price: string,
 ): Readonly<Record<string, string | number>> {
+  const entries = Object.entries(rows)
+  if (!entries.some(([label]) => isPriceRow(label))) return { ...rows, [PRICE_ROW_LABEL]: price }
   return Object.fromEntries(
-    Object.entries(rows).map(([label, value]) => [label, isPriceRow(label) ? price : value]),
+    entries.map(([label, value]) => [label, isPriceRow(label) ? price : value]),
   )
 }
 

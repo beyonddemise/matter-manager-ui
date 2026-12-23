@@ -178,6 +178,9 @@ describe('amountText', () => {
     ['forints, which Stripe sends ×100', 50000, 'huf', 'HUF 500'],
     ['krónur, which Stripe sends ×100', 500, 'isk', 'ISK 5'],
     ['shillings, which Stripe sends ×100', 370000, 'ugx', 'UGX 3,700'],
+    // Not a whole unit: the fraction shows, though `Intl` shows none for these (#513 review).
+    ['forints and fillér', 150050, 'huf', 'HUF 1,500.50'],
+    ['lek and qindarka', 4950, 'all', 'ALL 49.50'],
   ])('writes %s', (label, amount, currency, expected) => {
     const locale = label.endsWith('German') ? 'de' : 'en'
     expect(amountText({ amount, currency }, locale)).toBe(expected)
