@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StartupGate } from '../../src/ui/app-shell.js'
 import '../../src/ui/app-shell.js'
 import '../../src/ui/styles/app.css'
+import { BETA_NOTICE_KEY, BETA_NOTICE_REVISION } from '../../src/ui/beta-notice-state.js'
 import type { TokenOutcome } from '../../src/ui/composition.js'
 import type { LocalProjectDependencies } from '../../src/ui/local-projects.js'
 import type { Probe } from '../../src/ui/startup.js'
@@ -166,6 +167,17 @@ afterEach(async () => {
 })
 
 describe('a browser that has never signed in', () => {
+  it('shows no beta notice over the sign-in screen, even when it is due (#510)', async () => {
+    localStorage.removeItem(BETA_NOTICE_KEY)
+    try {
+      const { element } = await mount({ outcome: { kind: 'signed-out' } })
+      await waitFor(element, 'sign-in')
+      expect(element.querySelector('beta-notice')).toBeNull()
+    } finally {
+      localStorage.setItem(BETA_NOTICE_KEY, BETA_NOTICE_REVISION)
+    }
+  })
+
   it('online, shows the sign-in screen and nothing else, with focus on the first method', async () => {
     const { element } = await mount({ outcome: { kind: 'signed-out' } })
     await waitFor(element, 'sign-in')

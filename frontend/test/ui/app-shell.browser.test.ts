@@ -5,8 +5,9 @@ import '@awesome.me/webawesome-pro/dist/components/checkbox/checkbox.js'
 import '@awesome.me/webawesome-pro/dist/components/dialog/dialog.js'
 import '@awesome.me/webawesome-pro/dist/components/icon/icon.js'
 import '@awesome.me/webawesome-pro/dist/components/tag/tag.js'
-import { fixture, html, waitUntil } from '@open-wc/testing-helpers'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { fixture, fixtureCleanup, html, waitUntil } from '@open-wc/testing-helpers'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { userEvent } from 'vitest/browser'
 import type { TokenOutcome } from '../../src/ui/composition.js'
 import '../../src/ui/app-shell.js'
 import { BACKFILL_WANTED } from '../../src/ui/catalog.js'
@@ -16,6 +17,9 @@ import { PROJECT_CHANGED } from '../../src/ui/current-project.js'
 import type { SignInMethodsApi } from '../../src/ui/sign-in-methods.js'
 // The application's CSS: the sticky footer and its scroll padding are asserted below.
 import '../../src/ui/styles/app.css'
+import { BETA_NOTICE_KEY, BETA_NOTICE_REVISION } from '../../src/ui/beta-notice-state.js'
+import { SOURCE_LOCALE } from '../../src/ui/i18n/locale.js'
+import { activateLocale } from '../../src/ui/i18n/localization.js'
 import { NAV_ROUTES } from '../../src/ui/router/routes.js'
 import { applyScheme, SCHEME_STORAGE_KEY } from '../../src/ui/scheme.js'
 import { accessToken, rememberAccessToken } from '../../src/ui/tokens.js'
@@ -855,4 +859,90 @@ it('builds no real backfill just to stop it, when the session ends or is signed 
     element.remove()
     expect((element as unknown as { realBackfill?: unknown }).realBackfill).toBeUndefined()
   }
+})
+
+// #510: the beta notice. `support/beta-notice-dismissed.ts` puts it away for every browser test
+// file, so these cases take it back out.
+describe('the beta notice', () => {
+  const text = (element: Element | null) => element?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+  /** The notice's dialog, once open. */
+  const notice = (element: Element) =>
+    element.querySelector('beta-notice wa-dialog') as (HTMLElement & { open: boolean }) | null
+
+  const opened = async (element: Element) => {
+    await waitUntil(() => notice(element)?.open === true, 'the beta notice never opened')
+    return notice(element) as HTMLElement & { open: boolean }
+  }
+
+  beforeEach(() => {
+    localStorage.removeItem(BETA_NOTICE_KEY)
+  })
+
+  afterEach(async () => {
+    // A shell left mounted keeps its notice open as a modal, which would hold focus in the next
+    // test.
+    fixtureCleanup()
+    localStorage.setItem(BETA_NOTICE_KEY, BETA_NOTICE_REVISION)
+    await activateLocale(SOURCE_LOCALE)
+  })
+
+  it('opens once the app has started, says it is a beta and how to export', async () => {
+    const element = await shell()
+    const dialog = await opened(element)
+    expect(dialog.getAttribute('label')).toBe('Matter Manager is in beta')
+    expect(text(dialog)).toContain('Export project')
+    // It sits over the app, not in place of it: the projects page is there beneath.
+    expect(element.querySelector('projects-view')).not.toBeNull()
+  })
+
+  it('closes on "I understand", and comes back next start when the box was left clear', async () => {
+    const element = await shell()
+    const dialog = await opened(element)
+    ;(dialog.querySelector('[data-beta-understood]') as HTMLElement).click()
+    await waitUntil(() => notice(element)?.open !== true, 'the notice stayed open')
+    expect(localStorage.getItem(BETA_NOTICE_KEY)).toBeNull()
+    // Focus goes back to the page's content, not to the body (WCAG 2.4.3).
+    await waitUntil(
+      () => document.activeElement === element.querySelector('main'),
+      'focus was not returned to the page',
+    )
+
+    element.remove()
+    await opened(await shell())
+  })
+
+  it('stays away on this device once “Don’t show this again” is ticked', async () => {
+    const element = await shell()
+    const dialog = await opened(element)
+    ;(dialog.querySelector('[data-beta-remember]') as HTMLElement).click()
+    ;(dialog.querySelector('[data-beta-understood]') as HTMLElement).click()
+    await waitUntil(() => notice(element)?.open !== true, 'the notice stayed open')
+    expect(localStorage.getItem(BETA_NOTICE_KEY)).toBe(BETA_NOTICE_REVISION)
+
+    element.remove()
+    const again = await shell()
+    expect(notice(again)?.open ?? false).toBe(false)
+  })
+
+  it('keeps the choice when closed with Escape instead', async () => {
+    const element = await shell()
+    const dialog = await opened(element)
+    ;(dialog.querySelector('[data-beta-remember]') as HTMLElement).click()
+    await userEvent.keyboard('{Escape}')
+    await waitUntil(() => localStorage.getItem(BETA_NOTICE_KEY) !== null, 'the choice was lost')
+    expect(localStorage.getItem(BETA_NOTICE_KEY)).toBe(BETA_NOTICE_REVISION)
+  })
+
+  it('comes back when the notice has a new revision', async () => {
+    localStorage.setItem(BETA_NOTICE_KEY, `${BETA_NOTICE_REVISION}-older`)
+    await opened(await shell())
+  })
+
+  it('speaks German, formally', async () => {
+    await activateLocale('de')
+    const element = await shell()
+    const dialog = await opened(element)
+    expect(dialog.getAttribute('label')).toBe('Matter Manager ist eine Beta-Version')
+    expect(text(dialog)).toContain('Exportieren Sie Ihre Projekte regelmäßig')
+  })
 })

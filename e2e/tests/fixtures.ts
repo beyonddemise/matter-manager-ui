@@ -123,11 +123,42 @@ export async function goOnline(context: BrowserContext, session: Session = 'sign
   await answerApi(context, session)
 }
 
-/** The suite's `test`: Playwright's, with the API answered and a session seeded (`session`). */
-export const test = base.extend<{ session: Session }>({
+/**
+ * Whether the beta notice (#510) opens at startup.
+ *
+ * - `put-away`: the default. The browser has ticked "Don't show this again", so the notice's
+ *   modal dialog covers nothing a spec presses.
+ * - `due`: a browser that has never put it away; `beta-notice.spec.ts` sees the real notice.
+ */
+export type BetaNotice = 'put-away' | 'due'
+
+/**
+ * The key and revision `frontend/src/ui/beta-notice-state.ts` stores. Copied, not imported: the
+ * suite is a package of its own. Bumping the revision there makes every spec meet the dialog,
+ * so a forgotten copy fails loudly here rather than passing quietly.
+ */
+const BETA_NOTICE = { key: 'mm-beta-notice', revision: '1' } as const
+
+/**
+ * Puts the beta notice away in every page `context` opens. The fixture does it for the suite's
+ * own context; a spec that opens a second browser with `browser.newContext` calls it itself.
+ */
+export async function putBetaNoticeAway(context: BrowserContext): Promise<void> {
+  await context.addInitScript(({ key, revision }) => {
+    localStorage.setItem(key, revision)
+  }, BETA_NOTICE)
+}
+
+/**
+ * The suite's `test`: Playwright's, with the API answered, a session seeded (`session`) and the
+ * beta notice put away unless a spec asks for it (`betaNotice`).
+ */
+export const test = base.extend<{ session: Session; betaNotice: BetaNotice }>({
   session: ['signed-in', { option: true }],
-  context: async ({ context, session }, use) => {
+  betaNotice: ['put-away', { option: true }],
+  context: async ({ context, session, betaNotice }, use) => {
     await answerApi(context, session)
+    if (betaNotice === 'put-away') await putBetaNoticeAway(context)
     await use(context)
   },
 })
