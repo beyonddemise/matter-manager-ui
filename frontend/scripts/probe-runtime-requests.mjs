@@ -138,7 +138,16 @@ const page = context.pages()[0] ?? (await context.newPage())
 // dialog would otherwise cover the controls this probe presses. The key and revision are
 // `src/ui/beta-notice-state.ts`'s, copied because this script cannot import TypeScript; bumping
 // the revision there makes this probe fail on a covered click, not pass quietly.
-await context.addInitScript(() => localStorage.setItem('mm-beta-notice', '1'))
+try {
+  await context.addInitScript(() => localStorage.setItem('mm-beta-notice', '1'))
+} catch (error) {
+  // Before `fail` below exists, so it closes what is open the same way.
+  await context.close()
+  rmSync(profile, { recursive: true, force: true })
+  server.close()
+  console.error(`The probe could not put the beta notice away: ${error}`)
+  process.exit(1)
+}
 
 const external = new Set()
 const violations = []
