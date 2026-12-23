@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CachedProfile, LocalCache } from '../../src/data/index.js'
 import {
   cachedAccount,
@@ -199,6 +199,31 @@ describe('resolving the locale to render with', () => {
     await settled()
 
     expect(writes.map((written) => written.plan)).toEqual(['home'])
+  })
+
+  it('neither applies nor reports an answer that lost to a newer one (#501)', async () => {
+    // A locale chosen on the account page while startup's read was in flight is cached by the
+    // newer write; the older answer's locale must not switch the page back to the old one.
+    const { cache } = fakeCache()
+    const ordered = orderedProfileWrites(() => cache)
+    let answer = (_profile: Profile) => {}
+    const held = {
+      read: () =>
+        new Promise<Profile>((resolve) => {
+          answer = resolve
+        }),
+      update: async () => PROFILE,
+    }
+    const onChange = vi.fn()
+    const onCached = vi.fn()
+
+    await resolveProfileLocale(held, cache, onChange, undefined, onCached, ordered)
+    await ordered.ticket()({ sub: 'google|1234', locale: 'en', fetchedAt: 'newer' })
+    answer({ ...PROFILE, locale: 'de' })
+    await settled()
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onCached).not.toHaveBeenCalled()
   })
 
   it('caches the plan and the limit the server reported', async () => {

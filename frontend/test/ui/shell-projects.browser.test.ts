@@ -3076,13 +3076,31 @@ describe('upgrading', () => {
       answerRead = resolve
     })
     let reads = 0
+    const joined = { plan: 'free', projectLimit: 1, planRequested: 'home' } as const
+    // The first read is served before the server applied the join; a later one, after it.
     const readProfile = vi.fn(async () => {
       reads += 1
+      if (reads > 1) return serverProfile({ ...joined, requestedAt: 'marker' })
       const before = serverProfile({ plan: 'free', projectLimit: 1 })
       await readHeld
       return before
     })
-    const store = isolatedProjectStore()
+    // Every profile the cache was given, in order: what landed, not only what is left.
+    const written: (string | undefined)[] = []
+    const base = isolatedProjectStore()
+    const store = {
+      ...base,
+      cache: () => {
+        const cache = base.cache()
+        return {
+          ...cache,
+          writeProfile: async (fresh: CachedProfile) => {
+            await cache.writeProfile(fresh)
+            written.push(fresh.planRequested)
+          },
+        }
+      },
+    }
     const { element } = await mount({
       store,
       cachedProfile: profile({ plan: 'free', projectLimit: 1 }),
@@ -3096,24 +3114,24 @@ describe('upgrading', () => {
 
     window.location.hash = '#/account'
     await waitUntil(() => reads === 1, 'the account page never reread the profile')
-    answerJoin({
-      kind: 'done',
-      profile: serverProfile({
-        plan: 'free',
-        projectLimit: 1,
-        planRequested: 'home',
-        requestedAt: AT,
-      }),
-    })
+    answerJoin({ kind: 'done', profile: serverProfile({ ...joined, requestedAt: AT }) })
     await waitUntil(
       async () => (await store.cache().readProfile())?.planRequested === 'home',
       'the join never reached the cache',
     )
 
     answerRead()
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    // Writes take turns, so once a later reread's answer is cached, the held one has had its turn.
+    window.location.hash = '#/'
+    await waitUntil(() => element.querySelector('account-view') === null, 'the account page stayed')
+    window.location.hash = '#/account'
+    await waitUntil(
+      async () => (await store.cache().readProfile())?.requestedAt === 'marker',
+      'the later reread never reached the cache',
+    )
 
-    expect((await store.cache().readProfile())?.planRequested).toBe('home')
+    // From the join on (the mount seeds the cache first): the held answer never landed.
+    expect(written.slice(written.indexOf('home'))).toEqual(['home', 'home'])
   })
 
   it('shows a date it cannot read as it is', async () => {
@@ -4310,6 +4328,8 @@ describe('plan changes (#433)', () => {
       releaseStartup = resolve
     })
     const stale = profile({ plan: 'pro', billing: ACTIVE, account: RENEWING_PRO })
+    let startupDone: Promise<void> = Promise.resolve()
+    let startupOutcome: unknown
     // Shaped like `followProfileLocale`: a ticket when the request starts, if the shell gives a
     // writer; a direct write otherwise.
     const followLocale = async (
@@ -4320,10 +4340,10 @@ describe('plan changes (#433)', () => {
     ) => {
       const write =
         writes?.ticket() ?? ((fresh: CachedProfile) => store.cache().writeProfile(fresh))
-      void (async () => {
+      startupDone = (async () => {
         await startupAnswered
-        await write(stale)
-        onCached?.()
+        startupOutcome = await write(stale)
+        if (startupOutcome !== 'skipped') onCached?.()
       })()
       return undefined
     }
@@ -4356,9 +4376,10 @@ describe('plan changes (#433)', () => {
     )
 
     releaseStartup()
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await startupDone
     await element.updateComplete
 
+    expect(startupOutcome).toBe('skipped')
     expect(account(element)?.querySelector('[data-keep-plan]')).not.toBeNull()
   })
 
@@ -4371,6 +4392,8 @@ describe('plan changes (#433)', () => {
       releaseStartup = resolve
     })
     let started = false
+    let startupDone: Promise<void> = Promise.resolve()
+    let startupOutcome: unknown
     const late = { ...profile({ plan: 'pro' }), fetchedAt: 'late-startup' }
     const followLocale = async (
       _onLocale: unknown,
@@ -4381,9 +4404,9 @@ describe('plan changes (#433)', () => {
       const write =
         writes?.ticket() ?? ((fresh: CachedProfile) => store.cache().writeProfile(fresh))
       started = true
-      void (async () => {
+      startupDone = (async () => {
         await startupAnswered
-        await write(late).catch(() => {})
+        startupOutcome = await write(late).catch(() => 'refused')
       })()
       return undefined
     }
@@ -4404,8 +4427,9 @@ describe('plan changes (#433)', () => {
     )
 
     releaseStartup()
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await startupDone
 
+    expect(startupOutcome).toBe('skipped')
     expect((await store.cache().readProfile())?.fetchedAt).not.toBe('late-startup')
   })
 

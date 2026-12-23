@@ -239,8 +239,8 @@ export function cachedRequest(cached: CachedProfile | undefined): PlanRequest | 
  * @param onCached called once the server's answer has been written to the cache (or the write
  *   was refused), so whatever else reads the cached profile — the email, the plan — reads again.
  * @param writes the shell's ordering of profile writes (#501). Its ticket is taken before the
- *   fetch, so an answer that arrives after a newer one was cached is not written over it.
- *   Without it, the answer is written directly.
+ *   fetch, so an answer that arrives after a newer one was cached is not written over it, and
+ *   neither `onChange` nor `onCached` hears of it. Without it, the answer is written directly.
  * @returns what the interface should use *now*: the cached locale if there is one, so the first
  *   render is right rather than corrected a moment later.
  */
@@ -277,9 +277,13 @@ export async function resolveProfileLocale(
     }
     if (profile === undefined) return
 
-    await write(cachedProfileOf(profile, now())).catch(() => {
+    const outcome = await write(cachedProfileOf(profile, now())).catch(() => {
       // A cache that will not accept a write still leaves this session correct.
+      return 'refused' as const
     })
+    // Skipped: a newer answer is cached (its writer said so), or the account signed out. This
+    // one is older than what the page shows, so its locale would switch a fresh choice back.
+    if (outcome === 'skipped') return
 
     onCached?.()
     if (profile.locale !== (immediate ?? 'auto')) onChange(profile.locale)
