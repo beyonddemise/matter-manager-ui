@@ -745,10 +745,16 @@ export class AppShell extends LitElement implements ViewHost {
   /**
    * Says a return note in the live region, after the render that puts the note on the page:
    * content a live region already holds when it appears is not announced (WCAG 4.1.3).
+   *
+   * why the checks inside: that render can wait on the account view's lazy import, and by the
+   * time it lands the session may have ended or another note replaced this one. Only the note
+   * still on the page, in the same session, is said.
    */
   private announceBillingReturn(back: BillingReturn): void {
     const said = billingReturnText(back)
+    const generation = this.projects.generation
     void this.updateComplete.then(() => {
+      if (!this.projects.isCurrent(generation) || this.billingReturn !== back) return
       this.announcement = said
     })
   }
