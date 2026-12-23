@@ -285,9 +285,10 @@ describe('an account with a subscription', () => {
     expect(el.querySelector('[data-manage-billing]')?.hasAttribute('disabled')).toBe(false)
   })
 
-  it('shows no portal on a deployment that no longer sells anything', async () => {
+  it('keeps the portal on a deployment that no longer sells anything (#490)', async () => {
+    // The subscription still charges: the portal is how it is ended or paid.
     const { el } = await account({ plan: 'pro', offer: [], billing: ACTIVE })
-    expect(el.querySelector('[data-manage-billing]')).toBeNull()
+    expect(el.querySelector('[data-manage-billing]')).not.toBeNull()
   })
 })
 
@@ -891,6 +892,32 @@ describe('changing the plan (#433)', () => {
       'Payment method and invoices',
     ])
     expect(actionTexts(el)).not.toContain('Change to Free')
+  })
+
+  // #490: a paying user signing in on a new device while `GET /billing` fails had no way to
+  // cancel. The offer decides what can be bought, not whether a subscription can be left.
+  it('keeps Cancel and the portal when the offer never loaded', async () => {
+    // No `offer` at all: what the page holds while `GET /billing` has not answered.
+    const { el } = await account({ plan: 'pro', billing: ACTIVE, accountState: RENEWING_PRO })
+    expect(actionTexts(el)).toEqual(['Cancel subscription', 'Payment method and invoices'])
+  })
+
+  it('keeps the portal, named for cancelling, when nothing is on sale', async () => {
+    // The change routes answer 409 with no plan on sale; the portal needs only the customer,
+    // and as the only way out its name has to say that it cancels (§312k BGB).
+    const { el } = await paying(RENEWING_PRO, { offer: [] })
+    expect(actionTexts(el)).toEqual(['Cancel or manage subscription'])
+  })
+
+  it('names the button the payment warning sends the reader to, as it reads', async () => {
+    const { el } = await paying(RENEWING_PRO, {
+      offer: [],
+      billing: { ...ACTIVE, status: 'past_due' },
+    })
+    expect(actionTexts(el)).toEqual(['Cancel or manage subscription'])
+    expect(text(el.querySelector('[data-billing-payment]'))).toContain(
+      'under Cancel or manage subscription.',
+    )
   })
 
   it.each([
