@@ -49,9 +49,11 @@ import { type ProjectsInput, projectsModel } from '../../src/ui/projects-model.j
 import type { SyncableProject } from '../../src/ui/sync/manager.js'
 import '../../src/ui/styles/app.css'
 import type { BillingApi } from '../../src/ui/billing.js'
+import type { TokenOutcome } from '../../src/ui/composition.js'
 import type { Profile } from '../../src/ui/profile.js'
 import type { ProfileWrites } from '../../src/ui/profile-writes.js'
 import type { Probe } from '../../src/ui/startup.js'
+import { accessToken, forgetTokens, rememberAccessToken } from '../../src/ui/tokens.js'
 import type { ProjectsView } from '../../src/ui/views/projects.js'
 import type { WaitlistApi, WaitlistOutcome } from '../../src/ui/waitlist.js'
 import {
@@ -234,6 +236,8 @@ interface Options {
   readonly defaultProjectStorage?: () => Pick<Storage, 'getItem' | 'setItem'>
   /** The startup gate; one that opens at once (`openGate`) by default. */
   readonly gate?: StartupGate
+  /** The token refresher, when a test must answer `refreshed` again later (#491). */
+  readonly refresher?: (onOutcome: (outcome: TokenOutcome) => void) => { stop(): void }
   /** The default project's synchronized creation; one that records and resolves by default. */
   readonly createSynced?: (
     input: ProjectsInput,
@@ -292,11 +296,12 @@ async function mount(options: Options = {}) {
   const element = (await fixture(html`
     <app-shell
       .refresher=${
-        options.session === 'unanswered'
+        options.refresher ??
+        (options.session === 'unanswered'
           ? refresherNeverAnswering
           : options.session === 'unreachable' || options.session === 'unreachable-held'
             ? refresherUnreachable(options.session === 'unreachable-held')
-            : refresherReporting(options.session ?? 'signed-in')
+            : refresherReporting(options.session ?? 'signed-in'))
       }
       .escrow=${noEscrow}
       .connectivity=${options.network ?? fakeNetwork(true)}
@@ -365,6 +370,8 @@ beforeEach(() => {
 afterEach(async () => {
   // Disconnected, so no earlier test's shell answers a later test's refresh or idle signal.
   fixtureCleanup()
+  // No test's access token outlives it (#491's restore tests hold one).
+  forgetTokens()
   window.location.hash = ''
   localStorage.removeItem(CURRENT_PROJECT_KEY)
   useProjectDatabase('project_local')
@@ -4645,7 +4652,7 @@ describe('plan changes (#433)', () => {
   })
 
   it('takes every return key off the URL, so a crafted second one does not fire on reload', async () => {
-    window.location.hash = '#/account?checkout=success&change=success&tab=1'
+    window.location.hash = '#/account?checkout=success&change=success&portal=return&tab=1'
     await mount({
       cachedProfile: profile({ plan: 'home', billing: ACTIVE, account: RENEWING_HOME }),
       billing: selling(),
@@ -4676,6 +4683,254 @@ describe('plan changes (#433)', () => {
       readProfile,
     })
     await waitUntil(() => headline(element) === 'Pro', 'the rereads stopped before the change')
+  })
+
+  // #491: the Portal home (payment method, invoices, cancelling) comes back with `portal=return`.
+  const CANCELLING = {
+    state: 'changing',
+    plan: 'home',
+    change: { plan: 'free', at: AT, kind: 'cancel' },
+    periodEnd: AT,
+  } as const
+
+  /** Resolves once `count()` has not moved for a while: every read the page will make is made. */
+  const settled = async (count: () => number) => {
+    let last = -1
+    while (count() !== last) {
+      last = count()
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+    return last
+  }
+
+  /** How many profile reads `#/account` makes by itself, with no return to follow. */
+  const accountPageReads = async () => {
+    window.location.hash = '#/account'
+    const readProfile = vi.fn(async () =>
+      serverProfile({ plan: 'home', billing: ACTIVE, account: RENEWING_HOME }),
+    )
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home', billing: ACTIVE, account: RENEWING_HOME }),
+      billing: selling(),
+      readProfile,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const reads = await settled(() => readProfile.mock.calls.length)
+    element.remove()
+    return reads
+  }
+
+  it('follows a return from the Portal home with the full reread schedule, until a cancellation shows', async () => {
+    const own = await accountPageReads()
+    window.location.hash = '#/account?portal=return'
+    // The webhook lags: the first answer still says renewing, every later one the cancellation.
+    let calls = 0
+    const readProfile = vi.fn(async () => {
+      calls += 1
+      return serverProfile({
+        plan: 'home',
+        billing: { ...ACTIVE, cancelAtPeriodEnd: calls > 1 },
+        account: calls > 1 ? CANCELLING : RENEWING_HOME,
+      })
+    })
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home', billing: ACTIVE, account: RENEWING_HOME }),
+      billing: selling(),
+      readProfile,
+    })
+    await waitUntil(
+      () => account(element)?.querySelector('[data-account-state="changing"]') !== null,
+      'the cancellation never showed',
+    )
+    // Every scheduled reread ran (`billingRereads` has three), on top of the page's own reads.
+    expect(await settled(() => calls)).toBe(own + 3)
+    expect(window.location.hash).toBe('#/account')
+    expect(text(account(element)?.querySelector('[data-portal-return]') ?? null)).toBe(
+      'Changes you made in Stripe show here as soon as Stripe confirms them, usually within a minute.',
+    )
+  })
+
+  /** Whether the shell has a confirmed session, the only state in which it reads the profile. */
+  const signedIn = (element: Element) =>
+    (element as unknown as { session?: string }).session === 'signed-in'
+
+  /** A refresher that answers `refreshed` now, and again whenever the test calls `again()`. */
+  const refresherOnDemand = () => {
+    let report: ((outcome: TokenOutcome) => void) | undefined
+    return {
+      refresher: (onOutcome: (outcome: TokenOutcome) => void) => {
+        report = onOutcome
+        queueMicrotask(() => onOutcome({ kind: 'refreshed', expiresIn: 300 }))
+        return { stop() {} }
+      },
+      again: () => report?.({ kind: 'refreshed', expiresIn: 300 }),
+      /** The server refused the refresh token: the session has ended. */
+      end: () => report?.({ kind: 'ended' }),
+    }
+  }
+
+  /** A profile read as the real one behaves: with no access token held, nothing is asked. */
+  const tokenBoundRead = (afterRead: (heard: number) => void = () => {}) => {
+    let heard = 0
+    const read = vi.fn(async () => {
+      if (accessToken() === undefined) return undefined
+      heard += 1
+      afterRead(heard)
+      return serverProfile({ plan: 'home' })
+    })
+    return { read, heard: () => heard }
+  }
+
+  // #491: Back from Stripe can restore this page from the back/forward cache, with no load at
+  // all, and as soon as the webhook would: a restore is followed like a Portal return.
+  it('follows a restore from the back/forward cache with the full reread schedule', async () => {
+    rememberAccessToken({ accessToken: 'restored', expiresIn: 3600 })
+    const readProfile = vi.fn(async () => serverProfile({ plan: 'home' }))
+    const { element } = await mount({ cachedProfile: profile({ plan: 'home' }), readProfile })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const before = await settled(() => readProfile.mock.calls.length)
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    expect(await settled(() => readProfile.mock.calls.length)).toBe(before + 3)
+  })
+
+  // A page frozen in the cache can come back with its access token expired: a read then would
+  // send nothing. The rereads wait for the renewal instead.
+  it('holds a restore’s rereads until an expired token is renewed', async () => {
+    forgetTokens()
+    const { refresher, again } = refresherOnDemand()
+    const readProfile = vi.fn(async () => serverProfile({ plan: 'home' }))
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home' }),
+      readProfile,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const before = await settled(() => readProfile.mock.calls.length)
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    expect(await settled(() => readProfile.mock.calls.length)).toBe(before)
+
+    rememberAccessToken({ accessToken: 'renewed', expiresIn: 3600 })
+    again()
+    expect(await settled(() => readProfile.mock.calls.length)).toBe(before + 3)
+  })
+
+  // A follow-up owed to one session is not paid by the next (#512 review).
+  it('drops a restore’s owed rereads when the session ends before the renewal', async () => {
+    forgetTokens()
+    const { refresher, again, end } = refresherOnDemand()
+    const profileRead = tokenBoundRead()
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home' }),
+      readProfile: profileRead.read,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    end()
+    await waitUntil(() => !signedIn(element), 'the session never ended')
+
+    rememberAccessToken({ accessToken: 'next', expiresIn: 3600 })
+    again()
+    await waitUntil(() => signedIn(element), 'never signed in again')
+    expect(await settled(profileRead.heard)).toBe(0)
+  })
+
+  // The token is checked when the schedule starts, but it can expire between two of its reads.
+  it('owes the rest of a restore’s rereads when the token expires partway through', async () => {
+    rememberAccessToken({ accessToken: 'restored', expiresIn: 3600 })
+    const { refresher, again } = refresherOnDemand()
+    let expireAt = Number.POSITIVE_INFINITY
+    const profileRead = tokenBoundRead((heard) => {
+      if (heard === expireAt) forgetTokens()
+    })
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home' }),
+      readProfile: profileRead.read,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const before = await settled(profileRead.heard)
+    // The first reread is heard, and the token is gone before the second.
+    expireAt = before + 1
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    expect(await settled(profileRead.heard)).toBe(before + 1)
+
+    rememberAccessToken({ accessToken: 'renewed', expiresIn: 3600 })
+    again()
+    expect(await settled(profileRead.heard)).toBe(before + 1 + 3)
+  })
+
+  // A restore over an owed Checkout follow-up is the page Checkout came back to: the Checkout
+  // follow-up already serves it, and keeps its note for a payment that never shows (#512 review).
+  it('keeps an owed Checkout follow-up through a restore, and its note when the payment never shows', async () => {
+    forgetTokens()
+    window.location.hash = '#/account?checkout=success'
+    const { refresher, again } = refresherOnDemand()
+    const profileRead = tokenBoundRead()
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'free' }),
+      billing: selling(),
+      readProfile: profileRead.read,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+
+    rememberAccessToken({ accessToken: 'renewed', expiresIn: 3600 })
+    again()
+    await waitUntil(
+      () => element.billingReturn?.how === 'unconfirmed',
+      'the payment that never showed was not said',
+    )
+  })
+
+  // A read in flight when the session ends answers for a session that is gone (#512 review).
+  it('does not owe rereads again for a session that ended while one was in flight', async () => {
+    rememberAccessToken({ accessToken: 'restored', expiresIn: 3600 })
+    const { refresher, again, end } = refresherOnDemand()
+    let hold: Promise<void> | undefined
+    let release = () => {}
+    const profileRead = tokenBoundRead()
+    const read = vi.fn(async () => {
+      if (hold !== undefined) await hold
+      return profileRead.read()
+    })
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'home' }),
+      readProfile: read,
+      refresher,
+    })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const before = await settled(profileRead.heard)
+    hold = new Promise((resolve) => {
+      release = resolve
+    })
+    const calls = read.mock.calls.length
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    await waitUntil(() => read.mock.calls.length > calls, 'the restore’s reread never began')
+    end()
+    await waitUntil(() => !signedIn(element), 'the session never ended')
+    hold = undefined
+    release()
+    // The read answers, and its loop goes on, before the next session's token exists: a 401
+    // arrives long before anyone signs in again.
+    await read.mock.results.at(-1)?.value
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    rememberAccessToken({ accessToken: 'next', expiresIn: 3600 })
+    again()
+    await waitUntil(() => signedIn(element), 'never signed in again')
+    expect(await settled(profileRead.heard)).toBe(before)
+  })
+
+  it('does not reread on an ordinary page load', async () => {
+    rememberAccessToken({ accessToken: 'loaded', expiresIn: 3600 })
+    const readProfile = vi.fn(async () => serverProfile({ plan: 'home' }))
+    const { element } = await mount({ cachedProfile: profile({ plan: 'home' }), readProfile })
+    await waitUntil(() => signedIn(element), 'never signed in')
+    const before = await settled(() => readProfile.mock.calls.length)
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))
+    expect(await settled(() => readProfile.mock.calls.length)).toBe(before)
   })
 
   it('says quietly that nothing changed when the Portal was left, and forgets it on leaving', async () => {
