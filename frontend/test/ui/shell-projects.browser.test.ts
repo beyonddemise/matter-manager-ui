@@ -3848,7 +3848,7 @@ describe('the account page plans (#263)', () => {
 
 describe('billing through Stripe (#263, phase 2)', () => {
   const selling = (over: Partial<BillingApi> = {}): BillingApi => ({
-    offer: vi.fn(async () => ({ kind: 'offer', plans: ['home', 'pro'] }) as const),
+    offer: vi.fn(async () => ({ kind: 'offer', plans: ['home', 'pro'], prices: {} }) as const),
     checkout: vi.fn(
       async () => ({ kind: 'redirect', url: 'https://checkout.stripe.com/c/1' }) as const,
     ),
@@ -3863,6 +3863,41 @@ describe('billing through Stripe (#263, phase 2)', () => {
   })
 
   const account = (element: Element) => element.querySelector('account-view')
+
+  // #493: the offer's prices reach the account page from `GET /billing`.
+  it('states each plan’s price on the account page, as `GET /billing` gives it', async () => {
+    window.location.hash = '#/account'
+    const price = {
+      amount: 4900,
+      currency: 'usd',
+      interval: 'year',
+      intervalCount: 1,
+      taxBehavior: 'inclusive',
+    } as const
+    const { element } = await mount({
+      cachedProfile: profile({ plan: 'free', projectLimit: 1 }),
+      billing: selling({
+        offer: vi.fn(
+          async () =>
+            ({
+              kind: 'offer',
+              plans: ['home', 'pro'],
+              prices: { home: price, pro: { ...price, amount: 9900 } },
+            }) as const,
+        ),
+      }),
+    })
+    await waitUntil(
+      () => account(element)?.querySelector('[data-price="pro"]') !== null,
+      'no price showed',
+    )
+    expect(text(account(element)?.querySelector('[data-price="home"]') ?? null)).toBe(
+      '$49.00 / year incl. VAT',
+    )
+    expect(text(account(element)?.querySelector('[data-price="pro"]') ?? null)).toBe(
+      '$99.00 / year incl. VAT',
+    )
+  })
 
   it('turns Upgrade into a link to the account page while a plan above is for sale', async () => {
     const { element } = await mount({
@@ -4135,7 +4170,7 @@ describe('billing through Stripe (#263, phase 2)', () => {
 
 describe('the account state (#432)', () => {
   const selling = (): BillingApi => ({
-    offer: vi.fn(async () => ({ kind: 'offer', plans: ['home', 'pro'] }) as const),
+    offer: vi.fn(async () => ({ kind: 'offer', plans: ['home', 'pro'], prices: {} }) as const),
     checkout: vi.fn(async () => ({ kind: 'unavailable' }) as const),
     portal: vi.fn(async () => ({ kind: 'unavailable' }) as const),
     change: vi.fn(async () => ({ kind: 'unavailable' }) as const),
@@ -4228,7 +4263,7 @@ describe('plan changes (#433)', () => {
   const RENEWING_HOME = { ...RENEWING_PRO, plan: 'home' } as const
 
   const selling = (over: Partial<BillingApi> = {}): BillingApi => ({
-    offer: vi.fn(async () => ({ kind: 'offer', plans: ['home', 'pro'] }) as const),
+    offer: vi.fn(async () => ({ kind: 'offer', plans: ['home', 'pro'], prices: {} }) as const),
     checkout: vi.fn(async () => ({ kind: 'unavailable' }) as const),
     portal: vi.fn(async () => ({ kind: 'unavailable' }) as const),
     change: vi.fn(

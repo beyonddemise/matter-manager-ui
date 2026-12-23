@@ -13,6 +13,7 @@ import type {
   SessionOutcome,
   UndoOutcome,
 } from '../billing.js'
+import type { PlanPrices } from '../billing-price.js'
 import type { CredentialsLike } from '../passkey-signin.js'
 import type { PlanMatrix } from '../plans.js'
 import type { SessionState } from '../session.js'
@@ -59,6 +60,7 @@ export class AccountView extends LitElement {
     planProjectLimit: { attribute: false },
     online: { attribute: false },
     offer: { attribute: false },
+    prices: { attribute: false },
     billing: { attribute: false },
     accountState: { attribute: false },
     billingActions: { attribute: false },
@@ -144,6 +146,9 @@ export class AccountView extends LitElement {
    * Stripe, which shows no purchase at all.
    */
   declare offer?: readonly Plan[]
+
+  /** What each plan on sale costs (#493), from the same answer as {@link offer}. */
+  declare prices?: PlanPrices
 
   /** The account's Stripe subscription, from the cached profile. */
   declare billing?: Billing
@@ -655,19 +660,25 @@ export class AccountView extends LitElement {
       <wa-card>
         <div class="wa-stack wa-gap-m">
           <h2>${msg('Plan')}</h2>
-          ${renderAccountState(this.accountState)}
+          ${renderAccountState(this.accountState, this.prices)}
           ${legacy}
           ${
             this.planMatrix === undefined
               ? html`<p data-plans-absent>
                   ${msg('The plans appear here once this device has had a connection.')}
                 </p>`
-              : renderPlanComparison(plan, this.planMatrix, isComplimentary(this.accountState))
+              : renderPlanComparison(
+                  plan,
+                  this.planMatrix,
+                  isComplimentary(this.accountState),
+                  this.prices,
+                )
           }
           ${renderBilling(
             {
               plan,
               offer: this.offer,
+              prices: this.prices,
               billing: this.billing,
               session: this.session,
               // Unknown is not offline: a view mounted without the shell's word acts as online.

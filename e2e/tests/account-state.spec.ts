@@ -19,7 +19,25 @@ async function profileIn(
   plan: string,
   account: Record<string, unknown>,
 ): Promise<void> {
-  await context.route('**/api/billing', (route) => route.fulfill(json({ plans: ['home', 'pro'] })))
+  // The contract since #493: each plan on sale with the Price Checkout sells it for.
+  const monthly = (amount: number) => ({
+    amount,
+    currency: 'eur',
+    interval: 'month',
+    intervalCount: 1,
+    taxBehavior: 'inclusive',
+  })
+  await context.route('**/api/billing', (route) =>
+    route.fulfill(
+      json({
+        plans: ['home', 'pro'],
+        offers: [
+          { plan: 'home', price: monthly(900) },
+          { plan: 'pro', price: monthly(1900) },
+        ],
+      }),
+    ),
+  )
   await context.route('**/api/profile', (route) =>
     route.fulfill(
       json({ ...ACCOUNT, displayName: 'Ada', locale: 'en', plan, projectLimit: 3, account }),
@@ -66,7 +84,7 @@ const states: ReadonlyArray<{
       periodEnd: NOON,
     },
     headline: 'Pro until Jan 14, 2027, then Home',
-    payment: 'No further payment for Pro. From Jan 14, 2027: €9.00 per month.',
+    payment: 'No further payment for Pro. From Jan 14, 2027: €9.00 / month.',
     upgrade: false,
   },
   {
@@ -79,7 +97,7 @@ const states: ReadonlyArray<{
       nextPayment: { amount: 900, currency: 'eur', at: '2027-04-30T00:00:00Z' },
     },
     headline: 'Home',
-    payment: 'Free until Apr 30, 2027, then €9.00 per month',
+    payment: 'Free until Apr 30, 2027, then €9.00 / month',
     upgrade: true,
   },
   {

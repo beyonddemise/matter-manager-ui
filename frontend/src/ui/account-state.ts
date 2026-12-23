@@ -7,8 +7,8 @@
  * reader here answers "nothing known" and the pages behave exactly as they did before it.
  *
  * Amounts and days are formatted here, so the account page and its tests agree on one way:
- * amounts with `Intl.NumberFormat` from the currency's minor units, and the days an operator
- * picks (`freeUntil`, `complimentary.endsAt`) as the UTC day they mean.
+ * amounts scaled by Stripe's minor units and shown by `Intl.NumberFormat`, and the days an
+ * operator picks (`freeUntil`, `complimentary.endsAt`) as the UTC day they mean.
  *
  * @module
  */
@@ -167,22 +167,60 @@ export function isComplimentary(account: Account | undefined): boolean {
 }
 
 /**
+ * Stripe's zero-decimal currencies: the amount is in whole units (`900` JPY is ¥900).
+ *
+ * why Stripe's lists and not `Intl`'s fraction digits: `Intl` says how a currency is *displayed*,
+ * and ECMA-402 leaves that to the browser. Stripe says how its amounts are *scaled*, and the two
+ * differ: HUF, ISK and UGX show no decimals, but Stripe sends them ×100 (5 ISK is `500`), so
+ * they are absent here (#493). From https://docs.stripe.com/currencies, as the admin console
+ * keeps them (`matter-manager-admin`, `src/ui/format.ts`): two repositories, no shared package.
+ */
+const STRIPE_ZERO_DECIMAL: ReadonlySet<string> = new Set([
+  'BIF',
+  'CLP',
+  'DJF',
+  'GNF',
+  'JPY',
+  'KMF',
+  'KRW',
+  'MGA',
+  'PYG',
+  'RWF',
+  'VND',
+  'VUV',
+  'XAF',
+  'XOF',
+  'XPF',
+])
+
+/** Stripe's three-decimal currencies; the last digit is always 0 in charges. */
+const STRIPE_THREE_DECIMAL: ReadonlySet<string> = new Set(['BHD', 'JOD', 'KWD', 'OMR', 'TND'])
+
+/** The power of ten a Stripe amount in `code` is scaled by: two unless Stripe lists it. */
+function stripeExponent(code: string): number {
+  if (STRIPE_ZERO_DECIMAL.has(code)) return 0
+  return STRIPE_THREE_DECIMAL.has(code) ? 3 : 2
+}
+
+/**
  * An amount in the reader's language: `900 eur` is "€9.00" in English, "9,00 €" in German.
  *
- * why: the contract states minor units, and how many a currency has is the currency's own
- * (none for yen, three for dinars), so the divisor is read from the formatter itself rather
- * than assumed to be 100.
+ * The scale is Stripe's ({@link stripeExponent}) and the display is `Intl`'s, so JPY 900 is
+ * "¥900" and ISK 500 is "ISK 5". A code `Intl` does not know is shown as sent, marked as minor
+ * units, rather than guessed at.
  */
 export function amountText(
   payment: Pick<NextPayment, 'amount' | 'currency'>,
   locale: string = getLocale(),
 ): string {
-  const format = new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency: payment.currency.toUpperCase(),
-  })
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2
-  return format.format(payment.amount / 10 ** digits)
+  const code = payment.currency.toUpperCase()
+  let format: Intl.NumberFormat
+  try {
+    format = new Intl.NumberFormat(locale, { style: 'currency', currency: code })
+  } catch {
+    return `${payment.amount} ${code} (minor units)`
+  }
+  return format.format(payment.amount / 10 ** stripeExponent(code))
 }
 
 /**

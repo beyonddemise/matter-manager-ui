@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { CachedBillingOffer, LocalCache } from '../../src/data/index.js'
+import type { Plan } from '../../src/domain/plan.js'
 import {
   type BillingApi,
   billingApi,
@@ -46,7 +47,7 @@ describe('the billing offer', () => {
   it('reads GET /billing with the bearer token and answers the plans on sale', async () => {
     const { calls, fetchImpl } = answering(json(200, { plans: ['home', 'pro'] }))
     const outcome = await billingApi('/api/', fetchImpl).offer()
-    expect(outcome).toEqual({ kind: 'offer', plans: ['home', 'pro'] })
+    expect(outcome).toEqual({ kind: 'offer', plans: ['home', 'pro'], prices: {} })
     expect(calls[0]?.url).toBe('/api/billing')
     expect(calls[0]?.init?.method ?? 'GET').toBe('GET')
     expect(headersOf(calls[0]?.init)).toMatchObject({ authorization: 'Bearer tok' })
@@ -57,6 +58,53 @@ describe('the billing offer', () => {
     expect(await billingApi('/api', fetchImpl).offer()).toEqual({
       kind: 'offer',
       plans: ['home', 'pro'],
+      prices: {},
+    })
+  })
+
+  // #493: backend #200 lists the Price Checkout sells each plan for.
+  it('reads each plan’s Price beside the plans', async () => {
+    const { fetchImpl } = answering(
+      json(200, {
+        plans: ['home', 'pro'],
+        offers: [
+          { plan: 'home', price: HOME_PRICE },
+          { plan: 'pro', price: PRO_PRICE },
+        ],
+      }),
+    )
+    expect(await billingApi('/api', fetchImpl).offer()).toEqual({
+      kind: 'offer',
+      plans: ['home', 'pro'],
+      prices: { home: HOME_PRICE, pro: PRO_PRICE },
+    })
+  })
+
+  it('leaves out a Price for a plan that is not on sale, which nothing could buy', async () => {
+    const { fetchImpl } = answering(
+      json(200, {
+        plans: ['pro'],
+        offers: [
+          { plan: 'home', price: HOME_PRICE },
+          { plan: 'pro', price: PRO_PRICE },
+        ],
+      }),
+    )
+    expect(await billingApi('/api', fetchImpl).offer()).toEqual({
+      kind: 'offer',
+      plans: ['pro'],
+      prices: { pro: PRO_PRICE },
+    })
+  })
+
+  it('still sells a plan whose Price it cannot read, with no amount shown', async () => {
+    const { fetchImpl } = answering(
+      json(200, { plans: ['pro'], offers: [{ plan: 'pro', price: { amount: 'lots' } }] }),
+    )
+    expect(await billingApi('/api', fetchImpl).offer()).toEqual({
+      kind: 'offer',
+      plans: ['pro'],
+      prices: {},
     })
   })
 
@@ -67,7 +115,11 @@ describe('the billing offer', () => {
 
   it('leaves out a plan this build cannot sell, rather than refusing the list', async () => {
     const { fetchImpl } = answering(json(200, { plans: ['free', 'enterprise', 'pro'] }))
-    expect(await billingApi('/api', fetchImpl).offer()).toEqual({ kind: 'offer', plans: ['pro'] })
+    expect(await billingApi('/api', fetchImpl).offer()).toEqual({
+      kind: 'offer',
+      plans: ['pro'],
+      prices: {},
+    })
   })
 
   it.each([
@@ -367,40 +419,101 @@ const api = (outcome: OfferOutcome): BillingApi => ({
 
 const NOW = () => '2026-11-24T10:00:00.000Z'
 
+/** Prices as the contract sends them: USD, VAT included (#214). */
+const HOME_PRICE = {
+  amount: 4900,
+  currency: 'usd',
+  interval: 'year',
+  intervalCount: 1,
+  taxBehavior: 'inclusive',
+} as const
+const PRO_PRICE = { ...HOME_PRICE, amount: 9900 } as const
+
+/** An offer of `plans` with no prices, as an older server or cache gives it. */
+const offered = (plans: readonly Plan[]) => ({ plans, prices: {} })
+
 describe('resolveBillingOffer', () => {
   it('answers the cache first, then the server when it differs, and caches the server', async () => {
     const { cache, writes } = fakeCache({ plans: ['pro'], fetchedAt: 'then' })
     const heard: unknown[] = []
     await resolveBillingOffer(
-      api({ kind: 'offer', plans: ['home', 'pro'] }),
+      api({ kind: 'offer', plans: ['home', 'pro'], prices: {} }),
       cache,
       (p) => heard.push(p),
       NOW,
     )
-    expect(heard).toEqual([['pro'], ['home', 'pro']])
-    expect(writes).toEqual([{ plans: ['home', 'pro'], fetchedAt: NOW() }])
+    expect(heard).toEqual([offered(['pro']), offered(['home', 'pro'])])
+    expect(writes).toEqual([{ plans: ['home', 'pro'], offers: [], fetchedAt: NOW() }])
+  })
+
+  it('caches the prices in the contract’s shape, and answers them from the cache', async () => {
+    const first = fakeCache()
+    await resolveBillingOffer(
+      api({ kind: 'offer', plans: ['home', 'pro'], prices: { home: HOME_PRICE, pro: PRO_PRICE } }),
+      first.cache,
+      () => {},
+      NOW,
+    )
+    expect(first.writes).toEqual([
+      {
+        plans: ['home', 'pro'],
+        offers: [
+          { plan: 'home', price: HOME_PRICE },
+          { plan: 'pro', price: PRO_PRICE },
+        ],
+        fetchedAt: NOW(),
+      },
+    ])
+    const heard: unknown[] = []
+    await resolveBillingOffer(api({ kind: 'unknown' }), fakeCache(first.writes[0]).cache, (o) =>
+      heard.push(o),
+    )
+    expect(heard).toEqual([
+      { plans: ['home', 'pro'], prices: { home: HOME_PRICE, pro: PRO_PRICE } },
+    ])
+  })
+
+  it('answers again when only a price changed, so the old amount is not left showing', async () => {
+    const { cache } = fakeCache({
+      plans: ['pro'],
+      offers: [{ plan: 'pro', price: PRO_PRICE }],
+      fetchedAt: 'then',
+    })
+    const raised = { ...PRO_PRICE, amount: 12900 }
+    const heard: unknown[] = []
+    await resolveBillingOffer(
+      api({ kind: 'offer', plans: ['pro'], prices: { pro: raised } }),
+      cache,
+      (o) => heard.push(o),
+    )
+    expect(heard).toEqual([
+      { plans: ['pro'], prices: { pro: PRO_PRICE } },
+      { plans: ['pro'], prices: { pro: raised } },
+    ])
   })
 
   it('does not repeat an answer the cache already gave', async () => {
     const { cache } = fakeCache({ plans: ['pro'], fetchedAt: 'then' })
     const heard: unknown[] = []
-    await resolveBillingOffer(api({ kind: 'offer', plans: ['pro'] }), cache, (p) => heard.push(p))
-    expect(heard).toEqual([['pro']])
+    await resolveBillingOffer(api({ kind: 'offer', plans: ['pro'], prices: {} }), cache, (p) =>
+      heard.push(p),
+    )
+    expect(heard).toEqual([offered(['pro'])])
   })
 
   it('caches a 404 as nothing for sale, so a deployment that drops Stripe stops offering it', async () => {
     const { cache, writes } = fakeCache({ plans: ['pro'], fetchedAt: 'then' })
     const heard: unknown[] = []
     await resolveBillingOffer(api({ kind: 'none' }), cache, (p) => heard.push(p), NOW)
-    expect(heard).toEqual([['pro'], []])
-    expect(writes).toEqual([{ plans: [], fetchedAt: NOW() }])
+    expect(heard).toEqual([offered(['pro']), offered([])])
+    expect(writes).toEqual([{ plans: [], offers: [], fetchedAt: NOW() }])
   })
 
   it('keeps the cached answer when the server cannot say', async () => {
     const { cache, writes } = fakeCache({ plans: ['pro'], fetchedAt: 'then' })
     const heard: unknown[] = []
     await resolveBillingOffer(api({ kind: 'unknown' }), cache, (p) => heard.push(p))
-    expect(heard).toEqual([['pro']])
+    expect(heard).toEqual([offered(['pro'])])
     expect(writes).toEqual([])
   })
 
@@ -414,16 +527,16 @@ describe('resolveBillingOffer', () => {
   it('never throws on a cache that cannot be read or written', async () => {
     const heard: unknown[] = []
     await resolveBillingOffer(
-      api({ kind: 'offer', plans: ['pro'] }),
+      api({ kind: 'offer', plans: ['pro'], prices: {} }),
       fakeCache(undefined, 'read').cache,
       (p) => heard.push(p),
     )
     await resolveBillingOffer(
-      api({ kind: 'offer', plans: ['pro'] }),
+      api({ kind: 'offer', plans: ['pro'], prices: {} }),
       fakeCache(undefined, 'write').cache,
       (p) => heard.push(p),
     )
-    expect(heard).toEqual([['pro'], ['pro']])
+    expect(heard).toEqual([offered(['pro']), offered(['pro'])])
   })
 })
 

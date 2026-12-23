@@ -2209,17 +2209,9 @@
   <source>Free until <x id="0" equiv-text="${until}"/></source>
   <target>Kostenlos bis <x id="0" equiv-text="${until}"/></target>
 </trans-unit>
-<trans-unit id="s484eecd74b5de255">
-  <source>Free until <x id="0" equiv-text="${until}"/>, then <x id="1" equiv-text="${amount}"/> per month</source>
-  <target>Kostenlos bis <x id="0" equiv-text="${until}"/>, danach <x id="1" equiv-text="${amount}"/> pro Monat</target>
-</trans-unit>
 <trans-unit id="s02beb5e0e216ab4b">
   <source>No further payment for <x id="0" equiv-text="${plan}"/>.</source>
   <target>Für <x id="0" equiv-text="${plan}"/> fällt keine weitere Zahlung an.</target>
-</trans-unit>
-<trans-unit id="s296202843b615702">
-  <source>No further payment for <x id="0" equiv-text="${plan}"/>. From <x id="1" equiv-text="${from}"/>: <x id="2" equiv-text="${amount}"/> per month.</source>
-  <target>Für <x id="0" equiv-text="${plan}"/> fällt keine weitere Zahlung an. Ab <x id="1" equiv-text="${from}"/>: <x id="2" equiv-text="${amount}"/> pro Monat.</target>
 </trans-unit>
 <trans-unit id="s0bb4d411d68e68e6">
   <source>Upgrade to <x id="0" equiv-text="${planName(action.plan)}"/></source>
@@ -2847,6 +2839,62 @@
 <trans-unit id="s3f53fca347b6edb5">
   <source>Checking…</source>
   <target>Wird geprüft…</target>
+</trans-unit>
+<trans-unit id="sca8d3918f4578f1d">
+  <source>day</source>
+  <target>Tag</target>
+</trans-unit>
+<trans-unit id="s3d80fff619edbfbd">
+  <source>week</source>
+  <target>Woche</target>
+</trans-unit>
+<trans-unit id="sf4bdc3936faf56a5">
+  <source>month</source>
+  <target>Monat</target>
+</trans-unit>
+<trans-unit id="s7c64634977425edc">
+  <source>year</source>
+  <target>Jahr</target>
+</trans-unit>
+<trans-unit id="s9976b5befb314c64">
+  <source><x id="0" equiv-text="${count}"/> days</source>
+  <target><x id="0" equiv-text="${count}"/> Tage</target>
+</trans-unit>
+<trans-unit id="s22ddce7c23fe8b40">
+  <source><x id="0" equiv-text="${count}"/> weeks</source>
+  <target><x id="0" equiv-text="${count}"/> Wochen</target>
+</trans-unit>
+<trans-unit id="scfdf6a9c76e5e2cc">
+  <source><x id="0" equiv-text="${count}"/> months</source>
+  <target><x id="0" equiv-text="${count}"/> Monate</target>
+</trans-unit>
+<trans-unit id="sf944b762ff1afa9f">
+  <source><x id="0" equiv-text="${count}"/> years</source>
+  <target><x id="0" equiv-text="${count}"/> Jahre</target>
+</trans-unit>
+<trans-unit id="s5dd12f8b7981d806">
+  <source><x id="0" equiv-text="${amount}"/> / <x id="1" equiv-text="${period}"/></source>
+  <target><x id="0" equiv-text="${amount}"/> / <x id="1" equiv-text="${period}"/></target>
+</trans-unit>
+<trans-unit id="s54de422a3a394210">
+  <source><x id="0" equiv-text="${periodic}"/> incl. VAT</source>
+  <target><x id="0" equiv-text="${periodic}"/> inkl. MwSt.</target>
+</trans-unit>
+<trans-unit id="sbfccb33a913492e4">
+  <source><x id="0" equiv-text="${periodic}"/> plus VAT</source>
+  <target><x id="0" equiv-text="${periodic}"/> zzgl. MwSt.</target>
+</trans-unit>
+<trans-unit id="s48939f907998ac70">
+  <source>Free until <x id="0" equiv-text="${until}"/>, then <x id="1" equiv-text="${amount}"/></source>
+  <target>Kostenlos bis <x id="0" equiv-text="${until}"/>, danach <x id="1" equiv-text="${amount}"/></target>
+</trans-unit>
+<trans-unit id="sa160d48a97125b95">
+  <source>No further payment for <x id="0" equiv-text="${plan}"/>. From <x id="1" equiv-text="${from}"/>: <x id="2" equiv-text="${amount}"/>.</source>
+  <target>Für <x id="0" equiv-text="${plan}"/> fällt keine weitere Zahlung an. Ab <x id="1" equiv-text="${from}"/>: <x id="2" equiv-text="${amount}"/>.</target>
+</trans-unit>
+<trans-unit id="sb1e2809aa2010fb3">
+  <source>Checkout may show the price converted into your currency.</source>
+  <target>Beim Bezahlen kann der Preis in Ihre Währung umgerechnet angezeigt werden.</target>
 </trans-unit>
 </body>
 </file>
