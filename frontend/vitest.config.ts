@@ -61,6 +61,11 @@ export default defineConfig({
         test: {
           name: 'ui-node',
           environment: 'node',
+          // The build checkers' tests (test/ui/deploy, check-i18n) start a Node process per case,
+          // synchronously, some cases two or four. A cold Node start costs 0.5–2.5 s on a loaded
+          // runner, so the 5 s default failed cases whose code was fine. The limit only matters
+          // when something hangs, so the fast tests here lose nothing by it.
+          testTimeout: 20_000,
           include: ['test/ui/**/*.test.ts'],
           exclude: ['test/ui/**/*.browser.test.ts'],
         },

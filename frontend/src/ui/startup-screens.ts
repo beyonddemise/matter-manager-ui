@@ -16,7 +16,7 @@
  */
 
 import { msg, str } from '@lit/localize'
-import { html, type TemplateResult } from 'lit'
+import { html, nothing, type TemplateResult } from 'lit'
 import { ifDefined } from 'lit/directives/if-defined.js'
 import { renderSignInPanel, type SignInActions, type SignInStep } from './sign-in-dialog.js'
 import type { Startup } from './startup.js'
@@ -165,4 +165,24 @@ export function renderStartupScreen(
         'storage-blocked-reason',
       )
   }
+}
+
+/**
+ * What shows while startup reads this device's facts, before any screen is decided.
+ *
+ * A status region that stays empty until the wait has lasted long enough to notice, so a
+ * healthy launch, which decides in milliseconds, never flashes it. Rendered empty from the
+ * first moment because a live region that appears together with its words is not announced;
+ * filling one that is already there is. `#startup-checking` is a stable hook for the site's
+ * own styling. A `div` inside a `div`, not `main`: for that first moment there is no content
+ * that deserves a landmark.
+ *
+ * @param slow whether the wait has passed the shell's delay
+ */
+export function renderStartupWait(slow: boolean): TemplateResult {
+  return html`<div class="wa-stack wa-align-items-center wa-justify-content-center app-gate">
+    <div id="startup-checking" class="app-empty" role="status">
+      ${slow ? msg('Checking…') : nothing}
+    </div>
+  </div>`
 }
