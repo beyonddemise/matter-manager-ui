@@ -2824,6 +2824,26 @@
   <source>Imprint</source>
   <target>Impressum</target>
 </trans-unit>
+<trans-unit id="s7696af1c71bf750e">
+  <source>Matter Manager is in beta</source>
+  <target>Matter Manager ist eine Beta-Version</target>
+</trans-unit>
+<trans-unit id="s0f66637e9cc4e939">
+  <source>Matter Manager is still being built. An update, a bug, clearing this browser’s data or losing this device can lose what you have recorded.</source>
+  <target>Matter Manager wird noch entwickelt. Durch ein Update, einen Fehler, das Löschen der Browserdaten oder den Verlust dieses Geräts kann verloren gehen, was Sie erfasst haben.</target>
+</trans-unit>
+<trans-unit id="s25681a9337ad4be9">
+  <source>Export your projects often: on the Projects page, choose Export project for each one. The zip file holds every device, its setup codes and its plans, and Matter Manager can import it again.</source>
+  <target>Exportieren Sie Ihre Projekte regelmäßig: Wählen Sie auf der Seite „Projekte“ für jedes Projekt „Projekt exportieren“. Die ZIP-Datei enthält alle Geräte, ihre Setup-Codes und ihre Pläne, und Matter Manager kann sie wieder importieren.</target>
+</trans-unit>
+<trans-unit id="sb9bba7a9fb9b3427">
+  <source>Don’t show this again on this device</source>
+  <target>Auf diesem Gerät nicht mehr anzeigen</target>
+</trans-unit>
+<trans-unit id="s577f7196b56fc2fe">
+  <source>I understand</source>
+  <target>Verstanden</target>
+</trans-unit>
 </body>
 </file>
 </xliff>

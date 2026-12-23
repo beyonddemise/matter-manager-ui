@@ -19,6 +19,8 @@ const CAMERA_TESTS = 'test/ui/**/*.camera.browser.test.ts'
  * writes is invisible to the next (#372). The file says why it is a PouchDB prefix.
  */
 const ISOLATE_DATABASES = './test/ui/support/isolate-databases.ts'
+/** See the file: the beta notice (#510) put away, so the shell's modal covers no test. */
+const BETA_NOTICE_DISMISSED = './test/ui/support/beta-notice-dismissed.ts'
 
 /**
  * The frontend's own test configuration.
@@ -75,7 +77,7 @@ export default defineConfig({
         resolve: { conditions: ['module', 'browser', 'production'] },
         test: {
           name: 'ui',
-          setupFiles: [ISOLATE_DATABASES],
+          setupFiles: [ISOLATE_DATABASES, BETA_NOTICE_DISMISSED],
           include: ['test/ui/**/*.browser.test.ts'],
           exclude: [WEST_OF_UTC_TESTS, CAMERA_TESTS],
           browser: {
@@ -102,7 +104,7 @@ export default defineConfig({
         resolve: { conditions: ['module', 'browser', 'production'] },
         test: {
           name: 'ui-west',
-          setupFiles: [ISOLATE_DATABASES],
+          setupFiles: [ISOLATE_DATABASES, BETA_NOTICE_DISMISSED],
           include: [WEST_OF_UTC_TESTS],
           browser: {
             enabled: true,
@@ -116,7 +118,7 @@ export default defineConfig({
         resolve: { conditions: ['module', 'browser', 'production'] },
         test: {
           name: 'ui-camera',
-          setupFiles: [ISOLATE_DATABASES],
+          setupFiles: [ISOLATE_DATABASES, BETA_NOTICE_DISMISSED],
           include: [CAMERA_TESTS],
           browser: {
             enabled: true,
