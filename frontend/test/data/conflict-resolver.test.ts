@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { type Conflicted, conflictResolver, watchConflicts } from '../../src/data/conflicts.js'
+import {
+  type Conflicted,
+  conflictResolver,
+  SWEEP_CHECKPOINT_ID,
+  watchConflicts,
+} from '../../src/data/conflicts.js'
 import { type ProjectRepositories, projectRepositories } from '../../src/data/index.js'
 import {
   addRemark,
@@ -654,7 +659,12 @@ describe('the change feed', () => {
     await eventually(async () => {
       expect((await stored(three.deviceA, LAMP))._conflicts).toBeUndefined()
     })
-    await new Promise((resume) => setTimeout(resume, 50))
+    // Until the checkpoint has caught up with the last change, including the resolution's own
+    // write, a second start rightly re-reads what lies past it. A fixed pause raced it under load.
+    await eventually(async () => {
+      const checkpoint = await three.deviceA.get<{ seq: string | number }>(SWEEP_CHECKPOINT_ID)
+      expect(checkpoint.seq).toEqual((await three.deviceA.info()).update_seq)
+    })
     first.cancel()
 
     const reads: string[] = []
