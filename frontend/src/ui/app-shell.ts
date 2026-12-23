@@ -2393,6 +2393,7 @@ export class AppShell extends LitElement implements ViewHost {
       <a href="${WEBSITE}/">${msg('About Matter Manager')}</a>
       <a href="${WEBSITE}/privacy">${msg('Privacy')}</a>
       <a href="${WEBSITE}/tos">${msg('Terms')}</a>
+      <a href="${WEBSITE}/imprint">${msg('Imprint')}</a>
     `
   }
 

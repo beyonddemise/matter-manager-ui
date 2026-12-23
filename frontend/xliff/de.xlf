@@ -949,15 +949,15 @@
 </trans-unit>
 <trans-unit id="s11801b4b60084cc5">
   <source>Your plan</source>
-  <target>Ihr Plan</target>
+  <target>Ihr Tarif</target>
 </trans-unit>
 <trans-unit id="s2c03af9142ae0575">
   <source>The plans compared</source>
-  <target>Die Pläne im Vergleich</target>
+  <target>Die Tarife im Vergleich</target>
 </trans-unit>
 <trans-unit id="sc75323c324a6d369">
   <source>You already have this plan.</source>
-  <target>Sie haben diesen Plan bereits.</target>
+  <target>Sie haben diesen Tarif bereits.</target>
 </trans-unit>
 <trans-unit id="sf78bc12f7d5ef1f9">
   <source>The waitlist could not be reached. Please try again.</source>
@@ -1558,7 +1558,7 @@
 </trans-unit>
 <trans-unit id="sa2022da40e58def0">
   <source>Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a minute.</source>
-  <target>Vielen Dank. Ihr Plan ändert sich, sobald Stripe die Zahlung bestätigt, meist innerhalb einer Minute.</target>
+  <target>Vielen Dank. Ihr Tarif ändert sich, sobald Stripe die Zahlung bestätigt, meist innerhalb einer Minute.</target>
 </trans-unit>
 <trans-unit id="sc0850f0956176caf">
   <source>Checkout was cancelled. Nothing was charged.</source>
@@ -2815,6 +2815,10 @@
 <trans-unit id="s8e23cb3e5b73a8dc">
   <source>Your last payment did not go through. Update your payment method under <x id="0" equiv-text="${portal}"/>.</source>
   <target>Ihre letzte Zahlung ist nicht eingegangen. Aktualisieren Sie Ihre Zahlungsmethode unter „<x id="0" equiv-text="${portal}"/>“.</target>
+</trans-unit>
+<trans-unit id="s1f7e12b71164c5da">
+  <source>Imprint</source>
+  <target>Impressum</target>
 </trans-unit>
 </body>
 </file>

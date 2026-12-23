@@ -424,6 +424,8 @@ it('links the public website, privacy notice and terms from a footer on every vi
     'https://www.matter-manager.io/',
     'https://www.matter-manager.io/privacy',
     'https://www.matter-manager.io/tos',
+    // §5 DDG: the imprint is reachable from the app itself (#494).
+    'https://www.matter-manager.io/imprint',
   ])
 
   // Assigned to wa-page's real slot, not merely present in the light DOM.
@@ -442,6 +444,8 @@ it('links the website from the drawer at phone width, and from the footer on des
     'https://www.matter-manager.io/',
     'https://www.matter-manager.io/privacy',
     'https://www.matter-manager.io/tos',
+    // §5 DDG: the imprint is reachable from the app itself (#494).
+    'https://www.matter-manager.io/imprint',
   ])
   expect(drawer.classList.contains('wa-mobile-only')).toBe(true)
   const desktop = element.querySelector('footer[slot="footer"] a')?.parentElement

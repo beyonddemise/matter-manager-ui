@@ -2178,6 +2178,7 @@ describe('the status bar', () => {
       'https://www.matter-manager.io/',
       'https://www.matter-manager.io/privacy',
       'https://www.matter-manager.io/tos',
+      'https://www.matter-manager.io/imprint',
     ])
   })
 
@@ -2691,7 +2692,7 @@ describe('upgrading', () => {
     await inputSettles(element, (i) => i.plan === 'home', 'plan never read')
     const dialog = await openUpgrade(element)
 
-    expect(text(dialog)).toContain('Ihr Plan')
+    expect(text(dialog)).toContain('Ihr Tarif')
     expect(text(dialog)).toContain('Home')
     expect(text(dialog)).toContain('Abonnement')
     expect(text(dialog)).toContain('Synchronisation und Teilen')
@@ -2901,7 +2902,7 @@ describe('upgrading', () => {
     )
 
     // The chrome is localized; the matrix is the operator's published copy, shown verbatim.
-    expect(text(dialog)).toContain('Ihr Plan')
+    expect(text(dialog)).toContain('Ihr Tarif')
     expect(text(dialog)).toContain('Announced at launch')
     expect(text(dialog.querySelector('[data-waitlist-statement]'))).toBe(
       'In intensiver Entwicklung. Setzen Sie sich kostenlos auf die Warteliste.',
@@ -3689,7 +3690,7 @@ describe('upgrading', () => {
       'no problem shown',
     )
     expect(text(dialog.querySelector('[data-waitlist-problem]'))).toBe(
-      'Sie haben diesen Plan bereits.',
+      'Sie haben diesen Tarif bereits.',
     )
   })
 
