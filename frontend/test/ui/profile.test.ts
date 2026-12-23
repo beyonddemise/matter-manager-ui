@@ -201,9 +201,9 @@ describe('resolving the locale to render with', () => {
     expect(writes.map((written) => written.plan)).toEqual(['home'])
   })
 
-  it('neither applies nor reports an answer that lost to a newer one (#501)', async () => {
-    // A locale chosen on the account page while startup's read was in flight is cached by the
-    // newer write; the older answer's locale must not switch the page back to the old one.
+  it('applies the locale of the answer that won, not its own, when a newer one is cached (#501)', async () => {
+    // A locale chosen on another device reaches this one through whichever answer is newest.
+    // Startup's older answer must not switch the page back, nor leave the newer locale unapplied.
     const { cache } = fakeCache()
     const ordered = orderedProfileWrites(() => cache)
     let answer = (_profile: Profile) => {}
@@ -222,7 +222,8 @@ describe('resolving the locale to render with', () => {
     answer({ ...PROFILE, locale: 'de' })
     await settled()
 
-    expect(onChange).not.toHaveBeenCalled()
+    expect(onChange.mock.calls).toEqual([['en']])
+    // Not reported as cached: the newer writer already said so for its own answer.
     expect(onCached).not.toHaveBeenCalled()
   })
 

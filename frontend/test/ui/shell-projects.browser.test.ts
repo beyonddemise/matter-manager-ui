@@ -4433,6 +4433,38 @@ describe('plan changes (#433)', () => {
     expect((await store.cache().readProfile())?.fetchedAt).not.toBe('late-startup')
   })
 
+  it('lets a skipped reread finish only after the facts are read again (#501)', async () => {
+    // A reread whose answer lost to a newer one still re-reads the facts before it resolves:
+    // Keep awaits its reread, and must not say "done" while the page can show the old plan.
+    window.location.hash = '#/'
+    let calls = 0
+    let answerFirst = () => {}
+    const firstHeld = new Promise<void>((resolve) => {
+      answerFirst = resolve
+    })
+    const readProfile = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) await firstHeld
+      return serverProfile({ plan: 'pro', billing: ACTIVE, account: RENEWING_PRO })
+    })
+    const { element } = await mount({ cachedProfile: profile({ plan: 'pro' }), readProfile })
+    // Private by design; reached here because the race needs two rereads at chosen moments.
+    const shell = element as unknown as {
+      rereadProfile(): Promise<void>
+      projects: { refresh(silent: boolean): Promise<void> }
+    }
+    const refresh = vi.spyOn(shell.projects, 'refresh')
+
+    const first = shell.rereadProfile()
+    await waitUntil(() => calls === 1, 'the first reread never asked')
+    await shell.rereadProfile()
+    const afterSecond = refresh.mock.calls.length
+    answerFirst()
+    await first
+
+    expect(refresh.mock.calls.length).toBe(afterSecond + 1)
+  })
+
   it('does not hold a reread behind an earlier one that never answers (#500)', async () => {
     // The profile fetch has no timeout of its own, so a stalled request (a captive portal, a
     // dead connection) can hang for minutes. A later reread must not wait behind it.

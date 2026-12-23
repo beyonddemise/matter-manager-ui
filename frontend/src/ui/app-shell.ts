@@ -2381,8 +2381,10 @@ export class AppShell extends LitElement implements ViewHost {
     try {
       const fresh = await (this.readProfile ?? (() => profile().read()))()
       if (fresh === undefined || !current()) return
-      const outcome = await write(cachedProfileOf(fresh, new Date().toISOString()))
-      if (outcome === 'written') await this.projects.refresh(false)
+      await write(cachedProfileOf(fresh, new Date().toISOString()))
+      // Skipped too: the newer answer's own refresh may still be under way, and a caller that
+      // awaits this (Keep) must not finish before the facts show what is cached (#501).
+      if (current()) await this.projects.refresh(false)
     } catch {
       // The cached plan stays; the next startup or profile refresh corrects it.
     }
