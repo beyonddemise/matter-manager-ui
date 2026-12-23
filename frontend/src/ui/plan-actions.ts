@@ -41,8 +41,12 @@ export type PlanAction =
   | { readonly kind: 'cancel' }
   /** `POST /billing/undo`: the scheduled change is taken back, and `plan` renews. */
   | { readonly kind: 'keep'; readonly plan: Plan }
-  /** `POST /billing/portal`: the Customer Portal home, for the payment method and invoices. */
-  | { readonly kind: 'portal' }
+  /**
+   * `POST /billing/portal`: the Customer Portal home, for the payment method and invoices.
+   * `cancels` when it is also the only way to end the subscription (nothing on sale, #490): the
+   * page then names it for cancelling, which §312k BGB expects a reader to be able to find.
+   */
+  | { readonly kind: 'portal'; readonly cancels?: true }
 
 /** What the actions are decided from: the cached profile's plan and state, and the offer. */
 export interface PlanActionFacts {
@@ -105,7 +109,8 @@ function paidActions(account: Account, offer: readonly Plan[], billing: Billing)
 export function planActions(facts: PlanActionFacts): readonly PlanAction[] {
   const { plan, billing, account } = facts
   if (isComplimentary(account)) return []
-  if (facts.offer?.length === 0) return canCharge(billing) ? [PORTAL] : []
+  if (facts.offer?.length === 0)
+    return canCharge(billing) ? [{ kind: 'portal', cancels: true }] : []
   const offer = facts.offer ?? []
   // A paid state with a subscription that grants its plan: the change routes apply. Without
   // one (an operator's plan with no subscription behind it) there is nothing to change in Stripe.

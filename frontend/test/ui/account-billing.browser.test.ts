@@ -902,10 +902,22 @@ describe('changing the plan (#433)', () => {
     expect(actionTexts(el)).toEqual(['Cancel subscription', 'Payment method and invoices'])
   })
 
-  it('keeps the portal, where it can still cancel, when nothing is on sale', async () => {
-    // The change routes answer 409 with no plan on sale; the portal needs only the customer.
+  it('keeps the portal, named for cancelling, when nothing is on sale', async () => {
+    // The change routes answer 409 with no plan on sale; the portal needs only the customer,
+    // and as the only way out its name has to say that it cancels (§312k BGB).
     const { el } = await paying(RENEWING_PRO, { offer: [] })
-    expect(actionTexts(el)).toEqual(['Payment method and invoices'])
+    expect(actionTexts(el)).toEqual(['Cancel or manage subscription'])
+  })
+
+  it('names the button the payment warning sends the reader to, as it reads', async () => {
+    const { el } = await paying(RENEWING_PRO, {
+      offer: [],
+      billing: { ...ACTIVE, status: 'past_due' },
+    })
+    expect(actionTexts(el)).toEqual(['Cancel or manage subscription'])
+    expect(text(el.querySelector('[data-billing-payment]'))).toContain(
+      'under Cancel or manage subscription.',
+    )
   })
 
   it.each([

@@ -195,7 +195,7 @@ const ROWS: readonly Row[] = [
     account: renewing('home'),
     billing: sub('active'),
     offer: [],
-    actions: [{ kind: 'portal' }],
+    actions: [{ kind: 'portal', cancels: true }],
   },
   {
     name: 'nothing on sale, a change scheduled: the portal (#490)',
@@ -203,7 +203,7 @@ const ROWS: readonly Row[] = [
     account: changing('pro', 'free', 'cancel'),
     billing: sub('active', true),
     offer: [],
-    actions: [{ kind: 'portal' }],
+    actions: [{ kind: 'portal', cancels: true }],
   },
   {
     name: 'nothing on sale, free with an unpaid subscription: the portal to pay or end it (#490)',
@@ -211,7 +211,7 @@ const ROWS: readonly Row[] = [
     account: { state: 'free', plan: 'free' },
     billing: sub('unpaid'),
     offer: [],
-    actions: [{ kind: 'portal' }],
+    actions: [{ kind: 'portal', cancels: true }],
   },
   {
     name: 'nothing on sale, no state, a subscription: the portal (#490)',
@@ -219,7 +219,7 @@ const ROWS: readonly Row[] = [
     account: undefined,
     billing: sub('active'),
     offer: [],
-    actions: [{ kind: 'portal' }],
+    actions: [{ kind: 'portal', cancels: true }],
   },
   {
     name: 'nothing on sale, free: nothing',
