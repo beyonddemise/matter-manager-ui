@@ -68,8 +68,8 @@ const PRICES: Readonly<Record<'free' | 'subscription' | 'complimentary', () => s
 const MATRIX_PRICE_ROW = 'price'
 
 /**
- * The label of a price row this page adds to a matrix that has none: the backend's own. Not
- * localized, like the operator's other row labels beside it.
+ * The label of a price row this page adds to a matrix where no column has one: the backend's
+ * own. Not localized, like the operator's other row labels beside it.
  */
 const PRICE_ROW_LABEL = 'Price'
 
@@ -228,6 +228,12 @@ function matrixColumns(
   complimentary: boolean,
   prices: PlanPrices,
 ): readonly MatrixColumn[] {
+  // One label for the price row across the matrix, so a cell added to a column lines up with
+  // the row the operator's other columns already have.
+  const label =
+    Object.values(matrix)
+      .flatMap((rows) => Object.keys(rows))
+      .find(isPriceRow) ?? PRICE_ROW_LABEL
   return Object.entries(matrix).map(([key, rows]) => {
     // Two Plan variables compared, never a tier literal (ADR 0009): `readPlan` is the lookup.
     const plan = readPlan(key)
@@ -237,10 +243,10 @@ function matrixColumns(
       key,
       rows:
         isCurrent && complimentary
-          ? withPrice(rows, PRICES.complimentary())
+          ? withPrice(rows, PRICES.complimentary(), label)
           : price === undefined
             ? rows
-            : withPrice(rows, priceText(price)),
+            : withPrice(rows, priceText(price), label),
       current: isCurrent,
     }
   })
@@ -251,16 +257,18 @@ function matrixColumns(
  * complimentary account's own column (#432) says the plan is granted, since the account pays
  * nothing for it; a column with a Price on offer says the Price (#493).
  *
- * A matrix with no price row gets one, labelled as the backend's plans document labels it, so a
- * Price on offer is stated wherever the plans are compared. Columns without a Price leave its
- * cell empty, as `matrixLabels` leaves any row a column misses.
+ * A column with no price row gets one under `label`, the matrix's own price-row label when any
+ * column has one, so a Price on offer is stated wherever the plans are compared and the row
+ * stays one row. Columns without a Price leave its cell empty, as `matrixLabels` leaves any row a
+ * column misses.
  */
 function withPrice(
   rows: Readonly<Record<string, string | number>>,
   price: string,
+  label: string,
 ): Readonly<Record<string, string | number>> {
   const entries = Object.entries(rows)
-  if (!entries.some(([label]) => isPriceRow(label))) return { ...rows, [PRICE_ROW_LABEL]: price }
+  if (!entries.some(([own]) => isPriceRow(own))) return { ...rows, [label]: price }
   return Object.fromEntries(
     entries.map(([label, value]) => [label, isPriceRow(label) ? price : value]),
   )

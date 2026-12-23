@@ -1256,6 +1256,21 @@ describe('prices (#493)', () => {
     )
   })
 
+  // One price row, aligned: a column without one joins the label another column already uses.
+  it('fills a missing price cell under the label the matrix already uses', async () => {
+    const el = await fixture(
+      html`<div>${renderPlanComparison('free', { home: { Projects: 3 }, pro: { price: 'old' } }, false, PRICES)}</div>`,
+    )
+    const rows = [...el.querySelectorAll('[data-plan-table] tbody tr')].map((row) =>
+      row.getAttribute('data-row'),
+    )
+    expect(rows).toEqual(['Projects', 'price'])
+    const cell = (plan: Plan) =>
+      text(el.querySelector(`[data-plan-table] [data-row="price"] [data-plan="${plan}"]`))
+    expect(cell('home')).toBe('€4.99 / month incl. VAT')
+    expect(cell('pro')).toBe('€49.00 / year incl. VAT')
+  })
+
   it('adds a price row to a published matrix that has none', async () => {
     const el = await fixture(
       html`<div>${renderPlanComparison('free', { free: { Projects: 1 }, home: { Projects: 3 }, pro: { Projects: 'Unlimited' } }, false, PRICES)}</div>`,
