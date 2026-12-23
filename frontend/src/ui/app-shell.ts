@@ -100,7 +100,7 @@ import {
   type StartupFacts,
   tokenStateOf,
 } from './startup.js'
-import { renderStartupScreen, unavailableText } from './startup-screens.js'
+import { renderStartupScreen, renderStartupWait, unavailableText } from './startup-screens.js'
 import type { SyncManager } from './sync/manager.js'
 import type { SyncState } from './sync/replication.js'
 import { startRefresher } from './token-refresher.js'
@@ -240,6 +240,15 @@ export interface StartupGate {
  * wait is the only signal there is. Ten seconds is far past a cold open on a slow phone.
  */
 export const STORAGE_OPEN_TIMEOUT_MS = 10_000
+
+/**
+ * How long startup waits for this device's facts before saying it is checking.
+ *
+ * Why a delay: a healthy start decides in milliseconds, and a status shown for that long only
+ * flickers. One second is past any healthy start, and well before {@link STORAGE_OPEN_TIMEOUT_MS}
+ * gives its reason, so a blocked session is never a blank page for long.
+ */
+export const STARTUP_STATUS_DELAY_MS = 1_000
 
 /** What `withinLimit` resolves to when the limit passes first. */
 const TIMED_OUT = Symbol('timed out')
@@ -381,6 +390,8 @@ export class AppShell extends LitElement implements ViewHost {
     projectStore: { attribute: false },
     signOutPushTimeoutMs: { attribute: false },
     storageOpenTimeoutMs: { attribute: false },
+    startupStatusDelayMs: { attribute: false },
+    startupSlow: { state: true },
     defaultProjectStorage: { attribute: false },
     createSynced: { attribute: false },
     routes: { attribute: false },
@@ -551,6 +562,13 @@ export class AppShell extends LitElement implements ViewHost {
    * real {@link STORAGE_OPEN_TIMEOUT_MS}.
    */
   declare storageOpenTimeoutMs?: number
+  /**
+   * How long startup waits before saying it is checking; injected by tests so they never wait
+   * the real {@link STARTUP_STATUS_DELAY_MS}.
+   */
+  declare startupStatusDelayMs?: number
+  /** Whether this boot has waited past the status delay without deciding. */
+  declare startupSlow: boolean
   /** Where the default project (#389) is remembered as given; injected by tests. */
   declare defaultProjectStorage?: () => Pick<Storage, 'getItem' | 'setItem'>
   /** The default project's synchronized creation; injected by tests. */
@@ -1077,6 +1095,7 @@ export class AppShell extends LitElement implements ViewHost {
     this.waitlistLeft = false
     this.sessionEndedNotice = false
     this.startup = undefined
+    this.startupSlow = false
     this.retryingStartup = false
     this.gateNotice = ''
     this.hash = window.location.hash
@@ -1141,10 +1160,16 @@ export class AppShell extends LitElement implements ViewHost {
    */
   private async boot(): Promise<void> {
     const run = ++this.bootRun
+    // Only this boot's own wait, and only while nothing is decided: a reconnect's boot keeps
+    // whatever screen is up.
+    const slow = setTimeout(() => {
+      if (run === this.bootRun && this.startup === undefined) this.startupSlow = true
+    }, this.startupStatusDelayMs ?? STARTUP_STATUS_DELAY_MS)
     const facts = await withinLimit(
       this.readStartupFacts(),
       this.storageOpenTimeoutMs ?? STORAGE_OPEN_TIMEOUT_MS,
-    )
+    ).finally(() => clearTimeout(slow))
+    if (run === this.bootRun) this.startupSlow = false
     // A reconnect while the facts were read starts another boot: only the newest may install
     // its facts, its refresher and its probe, or a stale read would undo a confirmed session.
     if (!this.isConnected || run !== this.bootRun) return
@@ -2401,7 +2426,7 @@ export class AppShell extends LitElement implements ViewHost {
   }
 
   override render() {
-    if (this.startup === undefined) return html``
+    if (this.startup === undefined) return renderStartupWait(this.startupSlow)
     const screen = renderStartupScreen(this.startup, {
       brandMark,
       step: this.signingIn ?? this.chooserStep(),

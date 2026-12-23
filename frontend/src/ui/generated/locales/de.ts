@@ -182,6 +182,7 @@
 's3e407f9d58dabbb6': `Er wurde möglicherweise gelöscht. Die Seite „Räume“ listet die Pläne dieses Projekts.`,
 's3e946e336a485039': `Die Zeichnung verschachtelt Gruppen mehr als 64 Ebenen tief. Reduzieren Sie die Verschachtelung und versuchen Sie es erneut.`,
 's3ec36df982b281a6': `Die Datei ist kein UTF-8-Text. Speichern Sie die SVG-Datei als UTF-8 und versuchen Sie es erneut.`,
+'s3f53fca347b6edb5': `Wird geprüft…`,
 's3f837eaeeece44bb': `Durch Tarif archiviert`,
 's4020ae71422bf3cd': `Raumname`,
 's40569c278bc6dc5a': str`Neuen Code senden (${0})`,

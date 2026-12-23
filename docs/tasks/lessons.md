@@ -1680,3 +1680,14 @@ to any generated or structured file.
 - **Rule:** before claiming that a failure predates or postdates a change, run
   `git merge-base --is-ancestor <change> <commit>`. Correct the claim with the owner as soon as
   it turns out wrong.
+
+## L55: to order async work, order the writes, not the requests
+
+- 2026-12-23, #500: two profile rereads raced, and an older answer overwrote a newer one. My first
+  fix queued the whole reread. That would have put every later reread behind a fetch with no
+  timeout, so one stalled request (a captive portal) would block them all for minutes. A test
+  with a first read that never answers caught it.
+- **Rule:** when overlapping async operations race on shared state, number each one when it
+  starts, run only the short local write in turn, and drop a write that is older than the one
+  already applied. Never queue a step that has no timeout. Write the "the first one never
+  answers" test along with the ordering test.
