@@ -47,6 +47,7 @@ import {
   refreshProjectKeyState,
 } from './db/project-database.js'
 import { cachedProfileOf, type Profile } from './profile.js'
+import { orderedProfileWrites, type ProfileWrites } from './profile-writes.js'
 import { beginProjectAction } from './project-busy.js'
 import { type Project, ProjectCreationError } from './projects.js'
 import { decodeRefreshClaims } from './startup.js'
@@ -91,6 +92,13 @@ export interface LocalProjectDependencies {
    * test stores need not know about tokens; absent, the real stored token is read.
    */
   readonly sessionAccount?: () => Promise<string | undefined>
+  /**
+   * The one ordering of every write to {@link cache}'s profile (#501, #507): the shell's, startup's
+   * and {@link resolveAccount}'s writes take their tickets here, so none lands over a newer one.
+   * One per cache, which is why it lives with the cache rather than with any one writer: a store
+   * that replaces {@link cache} brings an ordering of its own over it.
+   */
+  readonly profileWrites: ProfileWrites
 }
 
 /** Where {@link resolveAccount} learns who is signed in: injectable, like the rest. */
@@ -101,8 +109,10 @@ export interface AccountSources {
   readonly signedIn: () => Promise<boolean>
   /** `GET /profile`; `undefined` while no access token is held. Throws when unreachable. */
   readonly fetchProfile: () => Promise<Profile | undefined>
-  /** Caches a fetched profile, as startup does. */
-  readonly remember: (profile: Profile) => Promise<void>
+  /** The stored refresh token's `sub`; see {@link LocalProjectDependencies.sessionAccount}. */
+  readonly sessionAccount: () => Promise<string | undefined>
+  /** Where a fetched profile is cached, in turn with every other profile write. */
+  readonly writes: ProfileWrites
 }
 
 /**
@@ -127,6 +137,12 @@ export async function resolveAccount(sources: AccountSources): Promise<string | 
   const cached = await sources.cachedSub().catch(() => undefined)
   if (cached !== undefined) return cached
   let fresh: Profile | undefined
+  // Taken before the fetch, so an answer asked for later outranks this one (#507). Wanted only
+  // while the stored session is still this profile's account: one that signed out meanwhile
+  // must not leave its profile in the next account's cache.
+  const remember = sources.writes.ticket(
+    async () => fresh !== undefined && (await sources.sessionAccount()) === fresh.sub,
+  )
   try {
     fresh = await sources.fetchProfile()
   } catch {
@@ -135,7 +151,7 @@ export async function resolveAccount(sources: AccountSources): Promise<string | 
   // No access token yet: the refresher is between tokens. Same answer for the reader - try again.
   if (fresh === undefined) throw new ProjectCreationError('unreachable')
   // A cache that refuses the write still leaves this stamp right; the listing catches up later.
-  await sources.remember(fresh).catch(() => undefined)
+  await remember(cachedProfileOf(fresh, new Date().toISOString())).catch(() => undefined)
   return fresh.sub
 }
 
@@ -148,15 +164,18 @@ async function storedSessionAccount(): Promise<string | undefined> {
   return token === undefined ? undefined : decodeRefreshClaims(token)?.sub
 }
 
+/** The real ordering of the `mm-local` profile cache's writes. */
+const profileWrites = orderedProfileWrites(localProfileCache)
+
 /** The real sources: the `mm-local` profile cache, the stored refresh token, and the API. */
 const accountSources: AccountSources = {
   cachedSub: async () => (await localProfileCache().readProfile())?.sub,
   // Strict (#391): a token that cannot be read rejects rather than reading as signed out, which
   // would hide every stamped project; the projects read treats the rejection as unknown.
   signedIn: async () => (await readStoredRefreshToken(localDatabase())) !== undefined,
+  sessionAccount: storedSessionAccount,
   fetchProfile: () => profile().read(),
-  remember: (fresh) =>
-    localProfileCache().writeProfile(cachedProfileOf(fresh, new Date().toISOString())),
+  writes: profileWrites,
 }
 
 /** The real dependencies: the browser's databases and the shared `mm-local` index. */
@@ -170,6 +189,7 @@ export const localProjectDefaults: LocalProjectDependencies = {
   signedIn: accountSources.signedIn,
   projectKeys: mintProjectKeys,
   sessionAccount: storedSessionAccount,
+  profileWrites,
 }
 
 /**

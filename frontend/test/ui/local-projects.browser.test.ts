@@ -1,6 +1,7 @@
 import PouchDB from 'pouchdb-browser'
 import { afterEach, describe, expect, it } from 'vitest'
 import { projectRepositories } from '../../src/data/index.js'
+import type { CachedProfile } from '../../src/data/local-cache.js'
 import { encodeBase64 } from '../../src/domain/crypto/base64.js'
 import { decryptField, deriveKid, encryptField } from '../../src/domain/crypto/envelope.js'
 import {
@@ -38,7 +39,8 @@ import {
   setLocalClient,
   unlinkKeptCopy,
 } from '../../src/ui/local-projects.js'
-import type { Profile } from '../../src/ui/profile.js'
+import { cachedProfileOf, type Profile } from '../../src/ui/profile.js'
+import { orderedProfileWrites } from '../../src/ui/profile-writes.js'
 import { projectActionRunning } from '../../src/ui/project-busy.js'
 import { ProjectCreationError } from '../../src/ui/projects.js'
 import { pullOnce } from '../../src/ui/sync/replication.js'
@@ -511,19 +513,39 @@ describe('resolving the account to stamp', () => {
     projectLimit: 1,
   }
 
-  /** Sources for `resolveAccount`, each overridable; by default signed in with nothing cached. */
-  function sources(overrides: Partial<AccountSources> = {}) {
-    const remembered: Profile[] = []
+  /**
+   * Sources for `resolveAccount`, each overridable; by default signed in as the fetched account
+   * with nothing cached. Writes go through a real ordering over a cache that records them.
+   */
+  function sources(overrides: Partial<AccountSources> = {}, refuse = false) {
+    const remembered: string[] = []
+    const cache = {
+      writeProfile: async (profile: CachedProfile) => {
+        if (refuse) throw new Error('full')
+        remembered.push(profile.sub)
+      },
+    }
     const all: AccountSources = {
       cachedSub: async () => undefined,
       signedIn: async () => true,
+      sessionAccount: async () => fetched.sub,
       fetchProfile: async () => fetched,
-      remember: async (profile) => {
-        remembered.push(profile)
-      },
+      writes: orderedProfileWrites(() => cache),
       ...overrides,
     }
     return { all, remembered }
+  }
+
+  /** A fetch that answers when the test says so; `asked` settles once it has been called. */
+  function heldFetch() {
+    let answer: (profile: Profile) => void = () => undefined
+    let markAsked: () => void = () => undefined
+    const asked = new Promise<void>((resolve) => (markAsked = resolve))
+    const fetchProfile = () => {
+      markAsked()
+      return new Promise<Profile>((resolve) => (answer = resolve))
+    }
+    return { fetchProfile, asked, answer: (profile: Profile) => answer(profile) }
   }
 
   it('uses the cached profile without asking the server', async () => {
@@ -554,7 +576,41 @@ describe('resolving the account to stamp', () => {
     const { all, remembered } = sources()
 
     expect(await resolveAccount(all)).toBe('google|2')
-    expect(remembered).toEqual([fetched])
+    expect(remembered).toEqual(['google|2'])
+  })
+
+  it('caches nothing when the session ended while the profile was asked for (#507)', async () => {
+    const held = heldFetch()
+    let session: string | undefined = fetched.sub
+    const { all, remembered } = sources({
+      fetchProfile: held.fetchProfile,
+      sessionAccount: async () => session,
+    })
+
+    const resolving = resolveAccount(all)
+    await held.asked
+    session = undefined
+    held.answer(fetched)
+
+    expect(await resolving).toBe('google|2')
+    expect(remembered).toEqual([])
+  })
+
+  it('caches nothing over a newer answer asked for after it (#507)', async () => {
+    const held = heldFetch()
+    const { all, remembered } = sources({ fetchProfile: held.fetchProfile })
+
+    const resolving = resolveAccount(all)
+    // Its ticket is taken before the fetch, so it is older than any taken from here on.
+    await held.asked
+    // Startup asks later and answers first.
+    expect(await all.writes.ticket()(cachedProfileOf({ ...fetched, sub: 'newer' }, 'now'))).toBe(
+      'written',
+    )
+    held.answer(fetched)
+
+    expect(await resolving).toBe('google|2')
+    expect(remembered).toEqual(['newer'])
   })
 
   it('treats an unreadable cache like an empty one', async () => {
@@ -564,7 +620,7 @@ describe('resolving the account to stamp', () => {
   })
 
   it('still stamps when the fetched profile cannot be cached', async () => {
-    const { all } = sources({ remember: () => Promise.reject(new Error('full')) })
+    const { all } = sources({}, true)
 
     expect(await resolveAccount(all)).toBe('google|2')
   })
