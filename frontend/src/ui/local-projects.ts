@@ -95,7 +95,8 @@ export interface LocalProjectDependencies {
   /**
    * The one ordering of every write to {@link cache}'s profile (#501, #507): the shell's, startup's
    * and {@link resolveAccount}'s writes take their tickets here, so none lands over a newer one.
-   * One per cache, which is why it lives with the cache rather than with any one writer.
+   * One per cache, which is why it lives with the cache rather than with any one writer: a store
+   * that replaces {@link cache} brings an ordering of its own over it.
    */
   readonly profileWrites: ProfileWrites
 }

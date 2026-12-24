@@ -117,8 +117,8 @@ describe('orderedProfileWrites', () => {
 
     const skipped = unwanted(answer('signed out'))
     const written = next(answer('next'))
-    await Promise.resolve()
-    await Promise.resolve()
+    // A macrotask: every microtask the writes could run has run by then.
+    await new Promise((resolve) => setTimeout(resolve, 0))
     // The next write waits its turn behind the question, not beside it.
     expect(cache.written).toEqual([])
     answerWanted(false)
