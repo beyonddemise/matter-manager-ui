@@ -28,6 +28,9 @@ export default defineConfig({
 
   use: {
     baseURL: 'http://localhost:4173',
+    // The specs' instants are noon UTC, the same day from UTC-11 to UTC+11 only: a runner in
+    // Auckland's summer (UTC+13) would read the next day. One zone for every run.
+    timezoneId: 'UTC',
     // Kept only for a failure: a trace per passing run is gigabytes nobody opens.
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

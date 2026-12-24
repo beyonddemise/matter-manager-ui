@@ -204,12 +204,12 @@ test('back from the Portal home, the page rereads what was done there (#491)', a
   context,
 }) => {
   const calls = await account(context, renewing('home', 900), changing('home', 'free', 'cancel'))
-  // Laid after the helper's, so it answers first: the page's first read after the return still
-  // finds the old state, so only the shell's reread can show the cancellation.
-  let lagging = 0
+  // Laid after the helper's, so it answers first: Stripe's webhook has not arrived when the
+  // browser is back, so every read finds the old state until the test confirms the cancellation,
+  // once the page's own loading reads are done.
+  let confirmed = true
   await context.route('**/api/profile', (route) => {
-    if (lagging === 0) return route.fallback()
-    lagging -= 1
+    if (confirmed) return route.fallback()
     return route.fulfill(
       json({
         ...ACCOUNT,
@@ -226,13 +226,18 @@ test('back from the Portal home, the page rereads what was done there (#491)', a
   // Cancelled in the Portal home itself, which says nothing on the way back.
   await action(page, 'Payment method and invoices').click()
   await page.waitForURL(PORTAL)
-  lagging = 1
+  confirmed = false
   await page.goto('/#/account?portal=return')
 
   await expect(card(page).locator('[data-portal-return]')).toHaveText(
     'Changes you made in Stripe show here as soon as Stripe confirms them, usually within a minute.',
   )
   await expect.poll(() => page.evaluate(() => window.location.hash)).toBe('#/account')
+  await expect(headline(page)).toHaveText('Home')
+  // Startup's and the plan matrix's reads are over; the shell's next reread is 3 s after the
+  // return, so only it can find the cancellation now.
+  await page.waitForLoadState('networkidle')
+  confirmed = true
   await expect(headline(page)).toHaveText(`Home until ${DAY}, then Free`)
   await expect(action(page, 'Keep Home')).toBeVisible()
   expect(calls.portals).toBe(1)
@@ -244,7 +249,22 @@ test('offer unknown: Cancel and the portal stay, no Upgrade (#490)', async ({ pa
   await context.route('**/api/billing', (route) =>
     route.fulfill({ status: 503, contentType: 'application/problem+json', body: '{}' }),
   )
+  const offered = page.waitForResponse('**/api/billing')
   await page.goto('/#/account')
+  // While `/billing` is pending the page offers no Upgrade either, so only an answered,
+  // handled 503 says anything: the response, then the shell's and the page's renders.
+  expect((await offered).status()).toBe(503)
+  await page.waitForLoadState('networkidle')
+  await page.evaluate(async () => {
+    const shell = document.querySelector('app-shell') as
+      | (Element & { updateComplete?: Promise<unknown> })
+      | null
+    await shell?.updateComplete
+    const view = (shell?.shadowRoot ?? document).querySelector('account-view') as
+      | (Element & { updateComplete?: Promise<unknown> })
+      | null
+    await view?.updateComplete
+  })
   await expect(action(page, 'Cancel subscription')).toBeVisible()
   await expect(action(page, 'Payment method and invoices')).toBeVisible()
   await expect(action(page, 'Upgrade to Pro')).toHaveCount(0)

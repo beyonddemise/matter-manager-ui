@@ -108,25 +108,23 @@ test('leaving Checkout without paying says nothing was charged, and tidies the U
 test('after a paid Checkout the reread shows the new plan', async ({ page, context }) => {
   const checkouts: string[] = []
   await signedInSelling(context, checkouts)
-  // The webhook lags: the page's first read after the return still finds Free, so only the
-  // shell's reread can show Pro.
-  let current: object = FREE
-  let lagging = 0
-  await profileOf(context, () => {
-    if (lagging === 0) return current
-    lagging -= 1
-    return FREE
-  })
+  // Stripe's webhook has not arrived when the browser is back: every read finds Free until the
+  // test confirms the payment, once the page's own loading reads are done.
+  let confirmed = false
+  await profileOf(context, () => (confirmed ? PRO : FREE))
 
   await page.goto('/#/account')
   await expect(page.locator('account-view [data-account-headline]')).toHaveText('Free plan')
   await page.locator('account-view [data-subscribe="pro"]').click()
   await page.waitForURL(CHECKOUT)
 
-  current = PRO
-  lagging = 1
   await page.goto('/#/account?checkout=success')
   await expect(page.locator('account-view [data-checkout-return]')).toContainText('Thank you')
+  await expect(page.locator('account-view [data-account-headline]')).toHaveText('Free plan')
+  // Startup's and the plan matrix's reads are over; the shell's next reread is 3 s after the
+  // return, so only it can find the payment now.
+  await page.waitForLoadState('networkidle')
+  confirmed = true
   await expect(page.locator('account-view [data-account-headline]')).toHaveText('Pro')
   await expect(page.locator('account-view [data-account-payment]')).toHaveText(
     'Next payment €19.00 on Jan 14, 2027',
