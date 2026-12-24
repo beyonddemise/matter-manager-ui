@@ -51,7 +51,7 @@ import '../../src/ui/styles/app.css'
 import type { BillingApi } from '../../src/ui/billing.js'
 import type { TokenOutcome } from '../../src/ui/composition.js'
 import type { Profile } from '../../src/ui/profile.js'
-import type { ProfileWrites } from '../../src/ui/profile-writes.js'
+import { orderedProfileWrites, type ProfileWrites } from '../../src/ui/profile-writes.js'
 import type { Probe } from '../../src/ui/startup.js'
 import { accessToken, forgetTokens, rememberAccessToken } from '../../src/ui/tokens.js'
 import type { ProjectsView } from '../../src/ui/views/projects.js'
@@ -3096,7 +3096,7 @@ describe('upgrading', () => {
     // Every profile the cache was given, in order: what landed, not only what is left.
     const written: (string | undefined)[] = []
     const base = isolatedProjectStore()
-    const store = {
+    const store: LocalProjectDependencies = {
       ...base,
       cache: () => {
         const cache = base.cache()
@@ -3108,6 +3108,8 @@ describe('upgrading', () => {
           },
         }
       },
+      // The ordering writes to the store's cache: this one, which records.
+      profileWrites: orderedProfileWrites(() => store.cache()),
     }
     const { element } = await mount({
       store,

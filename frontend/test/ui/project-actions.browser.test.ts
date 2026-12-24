@@ -38,6 +38,7 @@ import {
   type LocalProjectDependencies,
   renameLocalProject,
 } from '../../src/ui/local-projects.js'
+import { orderedProfileWrites } from '../../src/ui/profile-writes.js'
 import {
   CreatedLocallyError,
   type ProjectActionDependencies,
@@ -186,6 +187,7 @@ function world(
     signedIn: async () => false,
     uuid: () => `${run}-${crypto.randomUUID().slice(0, 8)}`,
     now: () => '2026-10-03T09:00:00.000Z',
+    profileWrites: orderedProfileWrites(() => cache),
   }
 
   const server: Project[] = []
