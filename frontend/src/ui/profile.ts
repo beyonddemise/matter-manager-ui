@@ -24,7 +24,7 @@ import type { CachedProfile, LocalCache } from '../data/index.js'
 import { isWaitlistPlan, type Plan, type PlanName, planOf, readPlan } from '../domain/plan.js'
 import { type Account, isAccount } from './account-state.js'
 import { type Billing, isBilling } from './billing.js'
-import type { ProfileWrites } from './profile-writes.js'
+import { orderedProfileWrites, type ProfileWrites } from './profile-writes.js'
 import { accessToken } from './tokens.js'
 
 /** What a user may choose, matching the contract's enum. */
@@ -253,7 +253,7 @@ export function cachedRequest(cached: CachedProfile | undefined): PlanRequest | 
  * @param writes the shell's ordering of profile writes (#501). Its ticket is taken before the
  *   fetch, so an answer that arrives after a newer one was cached is not written over it:
  *   `onCached` is not called for it, and `onChange` gets the cached locale rather than its own.
- *   Without it, the answer is written directly.
+ *   Without it (tests only: the shell always passes its own), an ordering of its one write.
  * @returns what the interface should use *now*: the cached locale if there is one, so the first
  *   render is right rather than corrected a moment later.
  */
@@ -278,7 +278,7 @@ export async function resolveProfileLocale(
 
   // Not awaited by the caller's rendering path. Fetching the profile before the first paint
   // would put a network round trip in front of an application that is meant to open offline.
-  const write = writes?.ticket() ?? ((fresh: CachedProfile) => cache.writeProfile(fresh))
+  const write = (writes ?? orderedProfileWrites(() => cache)).ticket()
   void (async () => {
     let profile: Profile | undefined
     try {

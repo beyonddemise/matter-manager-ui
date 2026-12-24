@@ -105,4 +105,26 @@ describe('orderedProfileWrites', () => {
     expect(first.written).toEqual([])
     expect(cache.written).toEqual(['late'])
   })
+
+  it('waits for a wanted that answers later, and skips when it says no (#507)', async () => {
+    const cache = recordingCache()
+    const writes = orderedProfileWrites(() => cache)
+    let answerWanted: (yes: boolean) => void = () => undefined
+    const unwanted = writes.ticket(
+      () => new Promise<boolean>((resolve) => (answerWanted = resolve)),
+    )
+    const next = writes.ticket()
+
+    const skipped = unwanted(answer('signed out'))
+    const written = next(answer('next'))
+    await Promise.resolve()
+    await Promise.resolve()
+    // The next write waits its turn behind the question, not beside it.
+    expect(cache.written).toEqual([])
+    answerWanted(false)
+
+    expect(await skipped).toBe('skipped')
+    expect(await written).toBe('written')
+    expect(cache.written).toEqual(['next'])
+  })
 })

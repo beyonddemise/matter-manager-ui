@@ -57,7 +57,7 @@ import { renderNewerSchemaNotice } from './newer-schema-notice.js'
 import type { PasskeySignIn, PasskeySignInOutcome } from './passkey-signin.js'
 import { type PlanMatrix, type PlansApi, resolvePlanMatrix } from './plans.js'
 import { cachedProfileOf, type PlanRequest, type Profile } from './profile.js'
-import { orderedProfileWrites, type ProfileWrites } from './profile-writes.js'
+import type { ProfileWrites } from './profile-writes.js'
 import { beginProjectAction } from './project-busy.js'
 import type { NewProject, Project } from './projects.js'
 import { ProjectsController } from './projects-controller.js'
@@ -528,11 +528,12 @@ export class AppShell extends LitElement implements ViewHost {
    * and a waitlist change. Each takes a numbered ticket, and an answer is skipped once one with a
    * later ticket is cached. Reads take theirs when the request starts; a waitlist change takes
    * its own when the reply arrives, because that reply outranks every read asked before it. The
-   * store is read at write time, so one injected after construction is the one written.
+   * ordering is the store's, shared with the account a new project is stamped with (#507), and
+   * read at each use, so a store injected after construction is the one ordered.
    */
-  private readonly profileWrites: ProfileWrites = orderedProfileWrites(() =>
-    (this.projectStore ?? localProjectDefaults).cache(),
-  )
+  private get profileWrites(): ProfileWrites {
+    return (this.projectStore ?? localProjectDefaults).profileWrites
+  }
   /** Reads the account's profile from the server; injected by tests, the real API otherwise. */
   declare readProfile?: () => Promise<Profile | undefined>
   /** Whether the "session ended" notice is showing. Dismissed by the reader, never by timeout. */
