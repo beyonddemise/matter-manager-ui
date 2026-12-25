@@ -1504,15 +1504,25 @@ describe('the cached profile beside its own session', () => {
     })
 
   /**
-   * Settles once some context is waiting for the profile lock. Raced against the work that would
-   * otherwise finish unhindered, so each test settles the same way every run: without the lock
-   * that work wins the race and the assertions fail, with it the waiter shows up here.
+   * `'done'` when `work` settles first, `'held back'` once some context waits for the profile
+   * lock instead. Each test settles the same way every run, with no timer to outlast: without
+   * the lock the work finishes unhindered, with it the waiter shows up. The poll stops either way.
    */
-  const waitingForProfileLock = async (): Promise<void> => {
-    for (;;) {
-      const { pending = [] } = await navigator.locks.query()
-      if (pending.some((lock) => lock.name === PROFILE_LOCK_NAME)) return
-      await new Promise((resolve) => setTimeout(resolve, 5))
+  const raceProfileLock = async (work: Promise<unknown>): Promise<'done' | 'held back'> => {
+    let settled = false
+    const heldBack = async (): Promise<'held back' | undefined> => {
+      while (!settled) {
+        const { pending = [] } = await navigator.locks.query()
+        if (pending.some((lock) => lock.name === PROFILE_LOCK_NAME)) return 'held back'
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+      return undefined
+    }
+    try {
+      const winner = await Promise.race([work.then(() => 'done' as const), heldBack()])
+      return winner ?? 'done'
+    } finally {
+      settled = true
     }
   }
 
@@ -1543,7 +1553,7 @@ describe('the cached profile beside its own session', () => {
     await atPut.reached
 
     const signingIn = otherTab().write(refreshTokenOf('github|b'))
-    await Promise.race([signingIn, waitingForProfileLock()])
+    await raceProfileLock(signingIn)
     atPut.release()
 
     expect(await writing).toBe('written')
@@ -1567,7 +1577,7 @@ describe('the cached profile beside its own session', () => {
     await inGap.reached
 
     const writing = write(answerFor('google|a'))
-    await Promise.race([writing, waitingForProfileLock()])
+    await raceProfileLock(writing)
     inGap.release()
     await signingIn
 
@@ -1585,16 +1595,31 @@ describe('the cached profile beside its own session', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     // `wanted` answers for this tab alone, so the lock is not held while it is asked.
-    const signingIn = otherTab().write(refreshTokenOf('github|b'))
-    expect(
-      await Promise.race([
-        signingIn.then(() => 'stored'),
-        waitingForProfileLock().then(() => 'held back'),
-      ]),
-    ).toBe('stored')
-    answerWanted(true)
+    try {
+      expect(await raceProfileLock(otherTab().write(refreshTokenOf('github|b')))).toBe('done')
+    } finally {
+      // Answered even when the assertion fails, so no write is left waiting past the test.
+      answerWanted(true)
+    }
 
     expect(await writing).toBe('skipped')
     expect(await localProfileCache().readProfile()).toBeUndefined()
+  })
+
+  it('stamps with no cached account that is not the stored session’s', async () => {
+    await pouchRefreshTokenStore(localDatabase()).write(refreshTokenOf('github|b'))
+    // As if the clear at this sign-in had failed: the previous account's profile is still there.
+    await localProfileCache().writeProfile(answerFor('google|a'))
+
+    // Not "google|a" from the cache: the profile is asked for, and with no access token held
+    // in this test that answers "unreachable".
+    await expect(localProjectDefaults.account()).rejects.toThrow(ProjectCreationError)
+  })
+
+  it('stamps with the cached account when it is the stored session’s', async () => {
+    await pouchRefreshTokenStore(localDatabase()).write(refreshTokenOf('github|b'))
+    await localProfileCache().writeProfile(answerFor('github|b'))
+
+    expect(await localProjectDefaults.account()).toBe('github|b')
   })
 })
