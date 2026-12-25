@@ -41,15 +41,37 @@ function lockManager(): LockManager | undefined {
   return (navigator as { locks?: LockManager }).locks
 }
 
-/** Runs `work` holding the database's lock in `mode`, or bare where there are no Web Locks. */
-async function withDatabaseLock<T>(
-  dbName: string,
-  mode: LockMode,
-  work: () => Promise<T>,
-): Promise<T> {
+/** Runs `work` holding the lock `name` in `mode`, or bare where there are no Web Locks. */
+async function withLock<T>(name: string, mode: LockMode, work: () => Promise<T>): Promise<T> {
   const locks = lockManager()
   if (locks === undefined) return work()
-  return locks.request(databaseLockName(dbName), { mode }, work) as Promise<T>
+  return locks.request(name, { mode }, work) as Promise<T>
+}
+
+/** Runs `work` holding the database's lock in `mode`, or bare where there are no Web Locks. */
+function withDatabaseLock<T>(dbName: string, mode: LockMode, work: () => Promise<T>): Promise<T> {
+  return withLock(databaseLockName(dbName), mode, work)
+}
+
+/** The Web Lock that keeps the cached profile beside its own session. See {@link withProfileLock}. */
+export const PROFILE_LOCK_NAME = 'mm-profile'
+
+/**
+ * Runs `work` holding the profile lock, exclusively, across every tab (#522, #524).
+ *
+ * Why: the cached profile in `mm-local` must only ever sit beside the stored session of the
+ * account it describes. Three things change one or the other: a profile write (a check of the
+ * stored session, then a get and a put), a new refresh token (clear the profile, then store the
+ * token) and sign-out's removal of the token. Each is several steps, and every tab shares
+ * `mm-local`, so an in-memory queue cannot keep them apart: a clear in one tab could land between
+ * another tab's check and its put. Each holds this lock for all of its steps instead.
+ *
+ * Nothing that holds it takes it again, or waits for anything that does. Without Web Locks (see
+ * the fallback above) the steps run unordered, as before #522: the session check on each write
+ * still keeps out an answer whose account has already left.
+ */
+export function withProfileLock<T>(work: () => Promise<T>): Promise<T> {
+  return withLock(PROFILE_LOCK_NAME, 'exclusive', work)
 }
 
 /**
