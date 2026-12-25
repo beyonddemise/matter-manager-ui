@@ -170,7 +170,13 @@ const profileWrites = orderedProfileWrites(
 
 /** The real sources: the `mm-local` profile cache, the stored refresh token, and the API. */
 const accountSources: AccountSources = {
-  cachedSub: async () => (await localProfileCache().readProfile())?.sub,
+  // Only the stored session's own account: a profile a failed clear left beside another
+  // account's token (#522) would otherwise stamp the newcomer's projects as the previous
+  // account's. Anything else reads as nothing cached, and the profile is fetched.
+  cachedSub: async () => {
+    const sub = (await localProfileCache().readProfile())?.sub
+    return sub !== undefined && sub === (await storedSessionAccount()) ? sub : undefined
+  },
   // Strict (#391): a token that cannot be read rejects rather than reading as signed out, which
   // would hide every stamped project; the projects read treats the rejection as unknown.
   signedIn: async () => (await readStoredRefreshToken(localDatabase())) !== undefined,

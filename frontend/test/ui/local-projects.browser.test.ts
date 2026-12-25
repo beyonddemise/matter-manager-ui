@@ -346,9 +346,13 @@ describe('detaching an orphaned copy (#290)', () => {
 describe('whose copy an entry is', () => {
   const profile = { sub: 'google|1', plan: 'free' as const, fetchedAt: '2026-10-16T08:00:00.000Z' }
 
-  /** Signed in as `resolveAccount` sees it: a stored refresh token and the cached profile. */
+  /**
+   * Signed in as `resolveAccount` sees it: a stored refresh token carrying the account, as the
+   * server's do, and that account's cached profile.
+   */
   async function signIn(): Promise<void> {
-    await pouchRefreshTokenStore(localDatabase()).write('refresh-token')
+    const claims = btoa(JSON.stringify({ sub: profile.sub })).replace(/=+$/, '')
+    await pouchRefreshTokenStore(localDatabase()).write(`e30.${claims}.sig`)
     await localProfileCache().writeProfile(profile)
   }
 
