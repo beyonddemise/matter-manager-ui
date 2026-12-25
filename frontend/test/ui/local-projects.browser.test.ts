@@ -496,6 +496,31 @@ describe('a new credential forgets whose profile was cached', () => {
     expect(await localProfileCache().readProfile()).toMatchObject({ sub: 'google|previous' })
   })
 
+  /** A refresh token whose only claim is `sub`, as the server's carry one. */
+  const jwtFor = (sub: string, n: number) =>
+    `e30.${btoa(JSON.stringify({ sub, n })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.sig`
+
+  it('keeps it when a refresh stores the rotated token of the same account (#535)', async () => {
+    const store = pouchRefreshTokenStore(localDatabase())
+    await store.write(jwtFor('google|previous', 1))
+    await localProfileCache().writeProfile(previous)
+
+    // Every refresh answers with a successor token (backend #27): different, same account.
+    await store.write(jwtFor('google|previous', 2))
+
+    expect(await localProfileCache().readProfile()).toMatchObject({ sub: 'google|previous' })
+  })
+
+  it('forgets it when the new token is another account’s (#535)', async () => {
+    const store = pouchRefreshTokenStore(localDatabase())
+    await store.write(jwtFor('google|previous', 1))
+    await localProfileCache().writeProfile(previous)
+
+    await store.write(jwtFor('github|next', 1))
+
+    expect(await localProfileCache().readProfile()).toBeUndefined()
+  })
+
   it('forgets a profile left from before any token was stored', async () => {
     await localProfileCache().writeProfile(previous)
 
