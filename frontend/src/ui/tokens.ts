@@ -162,15 +162,19 @@ export async function readStoredRefreshToken(db: PouchDB.Database): Promise<stri
 }
 
 /**
- * Whether two refresh tokens are the same account's: identical, or both carrying the same `sub`.
- * A token that cannot be decoded counts as another account's, so the profile is forgotten
- * rather than kept on a guess.
+ * Whether the cached profile may stay beside `token`: there is none, or it is the account the
+ * token carries. Compared with the profile itself rather than with the previous token, so that a
+ * profile a failed clear left behind still goes at the next rotation. A token that cannot be
+ * decoded, or a profile that cannot be read, keeps nothing on a guess.
  */
-function sameAccount(stored: string | undefined, next: string): boolean {
-  if (stored === next) return true
-  if (stored === undefined) return false
-  const before = decodeRefreshClaims(stored)?.sub
-  return before !== undefined && before === decodeRefreshClaims(next)?.sub
+async function profileBelongsTo(db: PouchDB.Database, token: string): Promise<boolean> {
+  const account = decodeRefreshClaims(token)?.sub
+  try {
+    const cached = await localCache(db).readProfile()
+    return cached === undefined || (account !== undefined && cached.sub === account)
+  } catch {
+    return false
+  }
 }
 
 /** Where the refresh token is kept: a `_local/` document, never replicated. */
@@ -217,7 +221,7 @@ export function pouchRefreshTokenStore(db: PouchDB.Database): RefreshTokenStore 
         // through the first exchange - so this one place covers them all. A refresh stores a
         // successor token for the same account (backend #27), and the profile stays then (#535).
         // A cache that refuses does not stop the sign-in.
-        if (!sameAccount(existing?.token, token)) {
+        if (existing?.token !== token && !(await profileBelongsTo(db, token))) {
           await localCache(db)
             .clearProfile()
             .catch(() => undefined)

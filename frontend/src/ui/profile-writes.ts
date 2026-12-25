@@ -63,17 +63,19 @@ export function orderedProfileWrites(
     ticket(wanted = () => true): ProfileTicket {
       const number = ++taken
       return (profile) => {
-        const write = turn.then(() =>
-          withProfileLock(async () => {
-            if (number < written || !(await wanted())) return 'skipped' as const
+        const write = turn.then(async () => {
+          // Asked before the lock: `wanted` answers for this tab alone and may take its time, and
+          // the lock holds every tab's sign-in and sign-out back while it is held.
+          if (number < written || !(await wanted())) return 'skipped' as const
+          return withProfileLock(async () => {
             if (!(await isSession(profile.sub))) return 'skipped' as const
             await cache().writeProfile(profile)
             // Only once written: a newer answer that failed to land must not drop an older one
             // that is still fresher than what the cache holds.
             written = number
             return 'written' as const
-          }),
-        )
+          })
+        })
         // The next write waits for this one, whether or not it succeeded.
         turn = write.catch(() => undefined)
         return write
