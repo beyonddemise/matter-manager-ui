@@ -521,6 +521,17 @@ describe('a new credential forgets whose profile was cached', () => {
     expect(await localProfileCache().readProfile()).toBeUndefined()
   })
 
+  it('forgets another account’s profile left by a failed clear, at the next rotation', async () => {
+    const store = pouchRefreshTokenStore(localDatabase())
+    await store.write(jwtFor('github|next', 1))
+    // As if the clear at this sign-in had failed: the previous account's profile is still there.
+    await localProfileCache().writeProfile(previous)
+
+    await store.write(jwtFor('github|next', 2))
+
+    expect(await localProfileCache().readProfile()).toBeUndefined()
+  })
+
   it('forgets a profile left from before any token was stored', async () => {
     await localProfileCache().writeProfile(previous)
 
@@ -1559,6 +1570,29 @@ describe('the cached profile beside its own session', () => {
     await Promise.race([writing, waitingForProfileLock()])
     inGap.release()
     await signingIn
+
+    expect(await writing).toBe('skipped')
+    expect(await localProfileCache().readProfile()).toBeUndefined()
+  })
+
+  it('lets a token change through while a write still waits on its own wanted', async () => {
+    await pouchRefreshTokenStore(localDatabase()).write(refreshTokenOf('google|a'))
+    let answerWanted: (yes: boolean) => void = () => undefined
+    const write = checkedWrites(localProfileCache).ticket(
+      () => new Promise<boolean>((resolve) => (answerWanted = resolve)),
+    )
+    const writing = write(answerFor('google|a'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    // `wanted` answers for this tab alone, so the lock is not held while it is asked.
+    const signingIn = otherTab().write(refreshTokenOf('github|b'))
+    expect(
+      await Promise.race([
+        signingIn.then(() => 'stored'),
+        waitingForProfileLock().then(() => 'held back'),
+      ]),
+    ).toBe('stored')
+    answerWanted(true)
 
     expect(await writing).toBe('skipped')
     expect(await localProfileCache().readProfile()).toBeUndefined()
