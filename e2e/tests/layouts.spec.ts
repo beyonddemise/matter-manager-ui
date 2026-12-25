@@ -76,6 +76,17 @@ test('a plan can be imported and drawn offline on a first visit, from the precac
   await expect(page.locator('[data-plan-state="shown"]')).toBeVisible()
 })
 
+/**
+ * `text` with every UUID taken out, so a digit run can only be a setup code.
+ *
+ * why: the woven plan carries the layout's and the devices' random UUIDs. A UUID's last group is
+ * 12 hex digits, and 11 of them in a row are decimal in about 1 of 128 UUIDs (2 × 0.625^11 −
+ * 0.625^12): with three in the file, about 2% of runs failed on an ID, not a code (#515's CI).
+ * A code inside a UUID's shape is not one a reader could use.
+ */
+const withoutUuids = (text: string): string =>
+  text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')
+
 /** Chooses one of the plan's downloads from its ⋯ menu, and answers the file's name and text. */
 async function download(page: Page, item: string): Promise<{ name: string; text: string }> {
   await page.getByRole('button', { name: 'Plan actions' }).click()
@@ -181,7 +192,7 @@ test('devices placed by keyboard stay on the plan offline, and export with it', 
   expect(woven.text.match(/<rect [^>]*data-mm-room=/g)).toHaveLength(1)
   // No setup code in any form: neither the QR payload nor an 11-digit manual code.
   expect(woven.text).not.toContain(PAYLOAD)
-  expect(woven.text).not.toMatch(/\d{11}/)
+  expect(withoutUuids(woven.text)).not.toMatch(/\d{11}/)
   expect(woven.text).not.toMatch(/<script/i)
 
   const original = await download(page, 'Download original plan')
