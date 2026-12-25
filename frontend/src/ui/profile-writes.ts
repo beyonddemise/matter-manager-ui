@@ -17,10 +17,12 @@ export interface ProfileWrites {
    * reply), take it then instead.
    *
    * @param wanted asked at the write's turn, which can come well after the answer: false skips
-   *   the write. The shell passes "still the same account", because sign-out destroys the cache
-   *   and an answer written after it would be cached for whoever signs in next.
+   *   the write, and later writes wait for the answer. Sign-out destroys the cache, and an answer
+   *   written after it would be cached for whoever signs in next. So the shell passes "still the
+   *   same session", and `resolveAccount`, which has no session of its own to compare, passes
+   *   "the stored session is still this profile's account" (#507). A rejection rejects the write.
    */
-  ticket(wanted?: () => boolean): ProfileTicket
+  ticket(wanted?: () => boolean | Promise<boolean>): ProfileTicket
 }
 
 /**
@@ -49,7 +51,7 @@ export function orderedProfileWrites(cache: () => Pick<LocalCache, 'writeProfile
       const number = ++taken
       return (profile) => {
         const write = turn.then(async () => {
-          if (number < written || !wanted()) return 'skipped' as const
+          if (number < written || !(await wanted())) return 'skipped' as const
           await cache().writeProfile(profile)
           // Only once written: a newer answer that failed to land must not drop an older one
           // that is still fresher than what the cache holds.

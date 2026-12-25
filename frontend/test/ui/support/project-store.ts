@@ -3,6 +3,7 @@ import { beforeAll } from 'vitest'
 import { localCache } from '../../../src/data/index.js'
 import { ensureDeviceKey } from '../../../src/ui/db/device-key.js'
 import type { LocalProjectDependencies } from '../../../src/ui/local-projects.js'
+import { orderedProfileWrites } from '../../../src/ui/profile-writes.js'
 
 let counter = 0
 const created: PouchDB.Database[] = []
@@ -41,6 +42,7 @@ export function isolatedProjectStore(): LocalProjectDependencies {
     forget: (dbName) => void opened.delete(dbName),
     uuid: () => crypto.randomUUID(),
     now: () => '2026-10-03T08:00:00.000Z',
+    profileWrites: orderedProfileWrites(() => cache),
   }
 }
 
