@@ -61,6 +61,9 @@ import {
 } from '../../src/ui/projects-model.js'
 import type { SyncableProject } from '../../src/ui/sync/manager.js'
 
+/** A stored session that is every answer's account: these tests are about the order alone. */
+const anySession = async (): Promise<boolean> => true
+
 /**
  * Promoting, downloading and removing projects, on real PouchDB databases.
  *
@@ -187,7 +190,7 @@ function world(
     signedIn: async () => false,
     uuid: () => `${run}-${crypto.randomUUID().slice(0, 8)}`,
     now: () => '2026-10-03T09:00:00.000Z',
-    profileWrites: orderedProfileWrites(() => cache),
+    profileWrites: orderedProfileWrites(() => cache, anySession),
   }
 
   const server: Project[] = []

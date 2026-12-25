@@ -21,6 +21,8 @@
  */
 
 import { localCache } from '../data/local-cache.js'
+import { withProfileLock } from './db/db-lock.js'
+import { decodeRefreshClaims } from './startup.js'
 
 /**
  * How long before its stated expiry a token stops being offered, in seconds.
@@ -159,6 +161,22 @@ export async function readStoredRefreshToken(db: PouchDB.Database): Promise<stri
   }
 }
 
+/**
+ * Whether the cached profile may stay beside `token`: there is none, or it is the account the
+ * token carries. Compared with the profile itself rather than with the previous token, so that a
+ * profile a failed clear left behind still goes at the next rotation. A token that cannot be
+ * decoded, or a profile that cannot be read, keeps nothing on a guess.
+ */
+async function profileBelongsTo(db: PouchDB.Database, token: string): Promise<boolean> {
+  const account = decodeRefreshClaims(token)?.sub
+  try {
+    const cached = await localCache(db).readProfile()
+    return cached === undefined || (account !== undefined && cached.sub === account)
+  } catch {
+    return false
+  }
+}
+
 /** Where the refresh token is kept: a `_local/` document, never replicated. */
 const REFRESH_TOKEN_ID = '_local/refresh-token'
 
@@ -172,6 +190,10 @@ const REFRESH_TOKEN_ID = '_local/refresh-token'
  * `clear` treats only a 404 as success. `read` swallows errors on purpose: an unreadable store is
  * indistinguishable from a first visit for the caller, and the worst outcome is a sign-in prompt,
  * never a wrongly kept session.
+ *
+ * `write` and `clear` hold the profile lock (`withProfileLock`) from start to end, as every write
+ * of the cached profile does: a profile write can then never fall between a new token's clear
+ * and its put, nor check a token that is about to go, in this tab or another (#522, #524).
  */
 export function pouchRefreshTokenStore(db: PouchDB.Database): RefreshTokenStore {
   const id = REFRESH_TOKEN_ID
@@ -183,36 +205,39 @@ export function pouchRefreshTokenStore(db: PouchDB.Database): RefreshTokenStore 
         return undefined
       }
     },
-    async write(token) {
-      let existing: { _rev: string; token?: string } | undefined
-      try {
-        existing = (await db.get(id)) as unknown as { _rev: string; token?: string }
-      } catch {
-        existing = undefined
-      }
-      // A different token is a new sign-in, and maybe somebody else's: an expired session keeps
-      // local data. The cached profile is the old token's, and read in the window before the new
-      // one is fetched it would stamp and filter the newcomer's projects as the previous
-      // account's. Forgotten first, so the new token never sits beside it. Every way in stores
-      // a token here - email, passkey, and the Google and GitHub redirects through the first
-      // exchange - so this one place covers them all. A refresh stores the same token (#209), so
-      // nothing is forgotten then. A cache that refuses does not stop the sign-in.
-      if (existing?.token !== token) {
-        await localCache(db)
-          .clearProfile()
-          .catch(() => undefined)
-      }
-      const rev = existing?._rev
-      await db.put({ _id: id, ...(rev === undefined ? {} : { _rev: rev }), token } as never)
-    },
-    async clear() {
-      try {
-        await db.remove(await db.get(id))
-      } catch (error) {
-        // Only "not there" means already gone. Anything else leaves a live credential on this
-        // device, so it is rethrown for `signOut` to report rather than swallowed.
-        if ((error as { status?: number }).status !== 404) throw error
-      }
-    },
+    write: (token) =>
+      withProfileLock(async () => {
+        let existing: { _rev: string; token?: string } | undefined
+        try {
+          existing = (await db.get(id)) as unknown as { _rev: string; token?: string }
+        } catch {
+          existing = undefined
+        }
+        // A token for another account is a new sign-in, maybe somebody else's: an expired
+        // session keeps local data. The cached profile is the old account's, and read in the
+        // window before the new one is fetched it would stamp and filter the newcomer's projects
+        // as the previous account's. Forgotten first, so the new token never sits beside it.
+        // Every way in stores a token here - email, passkey, and the Google and GitHub redirects
+        // through the first exchange - so this one place covers them all. A refresh stores a
+        // successor token for the same account (backend #27), and the profile stays then (#535).
+        // A cache that refuses does not stop the sign-in.
+        if (existing?.token !== token && !(await profileBelongsTo(db, token))) {
+          await localCache(db)
+            .clearProfile()
+            .catch(() => undefined)
+        }
+        const rev = existing?._rev
+        await db.put({ _id: id, ...(rev === undefined ? {} : { _rev: rev }), token } as never)
+      }),
+    clear: () =>
+      withProfileLock(async () => {
+        try {
+          await db.remove(await db.get(id))
+        } catch (error) {
+          // Only "not there" means already gone. Anything else leaves a live credential on this
+          // device, so it is rethrown for `signOut` to report rather than swallowed.
+          if ((error as { status?: number }).status !== 404) throw error
+        }
+      }),
   }
 }

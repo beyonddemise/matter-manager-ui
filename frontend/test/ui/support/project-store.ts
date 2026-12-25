@@ -5,6 +5,9 @@ import { ensureDeviceKey } from '../../../src/ui/db/device-key.js'
 import type { LocalProjectDependencies } from '../../../src/ui/local-projects.js'
 import { orderedProfileWrites } from '../../../src/ui/profile-writes.js'
 
+/** A stored session that is every answer's account: these tests are about the order alone. */
+const anySession = async (): Promise<boolean> => true
+
 let counter = 0
 const created: PouchDB.Database[] = []
 
@@ -42,7 +45,7 @@ export function isolatedProjectStore(): LocalProjectDependencies {
     forget: (dbName) => void opened.delete(dbName),
     uuid: () => crypto.randomUUID(),
     now: () => '2026-10-03T08:00:00.000Z',
-    profileWrites: orderedProfileWrites(() => cache),
+    profileWrites: orderedProfileWrites(() => cache, anySession),
   }
 }
 

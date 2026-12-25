@@ -109,9 +109,10 @@ export interface AccountSources {
   readonly signedIn: () => Promise<boolean>
   /** `GET /profile`; `undefined` while no access token is held. Throws when unreachable. */
   readonly fetchProfile: () => Promise<Profile | undefined>
-  /** The stored refresh token's `sub`; see {@link LocalProjectDependencies.sessionAccount}. */
-  readonly sessionAccount: () => Promise<string | undefined>
-  /** Where a fetched profile is cached, in turn with every other profile write. */
+  /**
+   * Where a fetched profile is cached, in turn with every other profile write, and only while
+   * the stored session is still its account.
+   */
   readonly writes: ProfileWrites
 }
 
@@ -137,12 +138,9 @@ export async function resolveAccount(sources: AccountSources): Promise<string | 
   const cached = await sources.cachedSub().catch(() => undefined)
   if (cached !== undefined) return cached
   let fresh: Profile | undefined
-  // Taken before the fetch, so an answer asked for later outranks this one (#507). Wanted only
-  // while the stored session is still this profile's account: one that signed out meanwhile
-  // must not leave its profile in the next account's cache.
-  const remember = sources.writes.ticket(
-    async () => fresh !== undefined && (await sources.sessionAccount()) === fresh.sub,
-  )
+  // Taken before the fetch, so an answer asked for later outranks this one (#507). The ordering
+  // skips it unless the stored session is still this profile's account (#522, #524).
+  const remember = sources.writes.ticket()
   try {
     fresh = await sources.fetchProfile()
   } catch {
@@ -165,15 +163,23 @@ async function storedSessionAccount(): Promise<string | undefined> {
 }
 
 /** The real ordering of the `mm-local` profile cache's writes. */
-const profileWrites = orderedProfileWrites(localProfileCache)
+const profileWrites = orderedProfileWrites(
+  localProfileCache,
+  async (account) => (await storedSessionAccount()) === account,
+)
 
 /** The real sources: the `mm-local` profile cache, the stored refresh token, and the API. */
 const accountSources: AccountSources = {
-  cachedSub: async () => (await localProfileCache().readProfile())?.sub,
+  // Only the stored session's own account: a profile a failed clear left beside another
+  // account's token (#522) would otherwise stamp the newcomer's projects as the previous
+  // account's. Anything else reads as nothing cached, and the profile is fetched.
+  cachedSub: async () => {
+    const sub = (await localProfileCache().readProfile())?.sub
+    return sub !== undefined && sub === (await storedSessionAccount()) ? sub : undefined
+  },
   // Strict (#391): a token that cannot be read rejects rather than reading as signed out, which
   // would hide every stamped project; the projects read treats the rejection as unknown.
   signedIn: async () => (await readStoredRefreshToken(localDatabase())) !== undefined,
-  sessionAccount: storedSessionAccount,
   fetchProfile: () => profile().read(),
   writes: profileWrites,
 }

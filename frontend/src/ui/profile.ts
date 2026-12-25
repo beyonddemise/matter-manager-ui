@@ -278,7 +278,15 @@ export async function resolveProfileLocale(
 
   // Not awaited by the caller's rendering path. Fetching the profile before the first paint
   // would put a network round trip in front of an application that is meant to open offline.
-  const write = (writes ?? orderedProfileWrites(() => cache)).ticket()
+  // Without the shell's ordering (tests only) there is no stored session to check this one write
+  // against, so any account passes.
+  const ordering =
+    writes ??
+    orderedProfileWrites(
+      () => cache,
+      async () => true,
+    )
+  const write = ordering.ticket()
   void (async () => {
     let profile: Profile | undefined
     try {

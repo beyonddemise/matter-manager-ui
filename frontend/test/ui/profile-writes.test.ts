@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { CachedProfile } from '../../src/data/local-cache.js'
 import { orderedProfileWrites } from '../../src/ui/profile-writes.js'
 
+/** A stored session that is every answer's account: these tests are about the order alone. */
+const anySession = async (): Promise<boolean> => true
+
 /** A profile told apart by its plan alone, which is all these tests read. */
 const answer = (plan: string) => ({ sub: 'google|1', plan }) as unknown as CachedProfile
 
@@ -34,7 +37,7 @@ function recordingCache(fail?: (profile: CachedProfile) => boolean) {
 describe('orderedProfileWrites', () => {
   it('drops an answer to an earlier request that lands after a later one (#501)', async () => {
     const cache = recordingCache()
-    const writes = orderedProfileWrites(() => cache)
+    const writes = orderedProfileWrites(() => cache, anySession)
     const earlier = writes.ticket()
     const later = writes.ticket()
 
@@ -45,7 +48,7 @@ describe('orderedProfileWrites', () => {
 
   it('writes both, in turn, when the answers land in the order they were asked for', async () => {
     const cache = recordingCache()
-    const writes = orderedProfileWrites(() => cache)
+    const writes = orderedProfileWrites(() => cache, anySession)
     const earlier = writes.ticket()
     const later = writes.ticket()
 
@@ -56,7 +59,7 @@ describe('orderedProfileWrites', () => {
 
   it('never has two writes in flight, so they cannot conflict over the revision', async () => {
     const cache = recordingCache()
-    const writes = orderedProfileWrites(() => cache)
+    const writes = orderedProfileWrites(() => cache, anySession)
     const tickets = [writes.ticket(), writes.ticket(), writes.ticket()]
 
     await Promise.all(tickets.map((write, index) => write(answer(`n${index}`))))
@@ -69,7 +72,7 @@ describe('orderedProfileWrites', () => {
     const cache = recordingCache(
       (profile) => (profile as unknown as { plan: string }).plan === 'newer',
     )
-    const writes = orderedProfileWrites(() => cache)
+    const writes = orderedProfileWrites(() => cache, anySession)
     const older = writes.ticket()
     const newer = writes.ticket()
 
@@ -81,7 +84,7 @@ describe('orderedProfileWrites', () => {
 
   it('skips a write that is no longer wanted at its turn, and the next one still writes', async () => {
     const cache = recordingCache()
-    const writes = orderedProfileWrites(() => cache)
+    const writes = orderedProfileWrites(() => cache, anySession)
     let signedIn = true
     const first = writes.ticket(() => signedIn)
     const second = writes.ticket()
@@ -96,7 +99,7 @@ describe('orderedProfileWrites', () => {
   it('reads the cache at write time, so a store injected later is the one written', async () => {
     let cache = recordingCache()
     const first = cache
-    const writes = orderedProfileWrites(() => cache)
+    const writes = orderedProfileWrites(() => cache, anySession)
     const ticket = writes.ticket()
     cache = recordingCache()
 
@@ -108,7 +111,7 @@ describe('orderedProfileWrites', () => {
 
   it('waits for a wanted that answers later, and skips when it says no (#507)', async () => {
     const cache = recordingCache()
-    const writes = orderedProfileWrites(() => cache)
+    const writes = orderedProfileWrites(() => cache, anySession)
     let answerWanted: (yes: boolean) => void = () => undefined
     const unwanted = writes.ticket(
       () => new Promise<boolean>((resolve) => (answerWanted = resolve)),
@@ -126,5 +129,31 @@ describe('orderedProfileWrites', () => {
     expect(await skipped).toBe('skipped')
     expect(await written).toBe('written')
     expect(cache.written).toEqual(['next'])
+  })
+
+  it('skips an answer whose account is not the stored session, and a later one still lands', async () => {
+    const cache = recordingCache()
+    let session: string | undefined = 'google|2'
+    const writes = orderedProfileWrites(
+      () => cache,
+      async (account) => account === session,
+    )
+    const leaver = writes.ticket()
+
+    expect(await leaver(answer('the account that left'))).toBe('skipped')
+    session = 'google|1'
+    expect(await writes.ticket()(answer('signed in'))).toBe('written')
+    expect(cache.written).toEqual(['signed in'])
+  })
+
+  it('rejects, writing nothing, when the stored session cannot be read', async () => {
+    const cache = recordingCache()
+    const writes = orderedProfileWrites(
+      () => cache,
+      () => Promise.reject(new Error('unreadable')),
+    )
+
+    await expect(writes.ticket()(answer('unknown session'))).rejects.toThrow('unreadable')
+    expect(cache.written).toEqual([])
   })
 })
