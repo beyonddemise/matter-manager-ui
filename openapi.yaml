@@ -138,6 +138,22 @@ paths:
         - plans
       summary: The plan comparison matrix
       security: []
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 35
+          description: >-
+            Optional language tag, e.g. `de` or `de-AT` (#222). Row labels and
+            string values come from the `plans` document's `i18n` map for that
+            tag, else for its primary language (`de-AT` uses `de`), compared
+            case-insensitively; a text the map lacks, or has blank, stays
+            English. A translated label that would collide with another row's
+            label keeps its English. Any value is accepted: an absent, unknown
+            or malformed tag (`de-`, `de-!!x`) returns the English answer. Never
+            a cache key; `limits` is never translated.
       description: >
         Public: a pricing page needs this before anybody signs in. The matrix is
         the
@@ -151,11 +167,11 @@ paths:
         advertised.
 
 
-        Everything passes through byte-for-byte: plan keys, property labels and
-        values are
-
-        served exactly as stored, and any localization happens in the client,
-        never here. The
+        Plan keys, property labels and values are served as stored, unless
+        `lang` asks for a language (#222): then each row label and string value
+        that the document's `i18n.<locale>` map has is replaced by its
+        translation, numbers pass through, and the rest stays English. The
+        response shape does not change, and `i18n` itself is never served. The
 
         plan keys are the plans' names (`free`, `home`, `pro`); a key outside
         the `plan` enum is
@@ -192,6 +208,31 @@ paths:
 
         Both enforced limits are also served as integers under `limits`, beside
         the plans.
+
+
+        The server keeps the document in memory for an hour (#207), the matrix
+        and the
+
+        limits alike: an edit applies within the hour, or at once after an
+        operator's
+
+        `POST /plans/refresh`.
+
+
+        One row's text is generated (#214): in the row stored with `"key":
+        "price"`, each paid plan's cell shows the Stripe Price Checkout sells
+        for it, read when the server starts, instead of the stored text. A
+        yearly Price reads `4.08 USD/month, billed annually (49 USD/year) incl.
+        VAT`: the monthly equivalent, rounded half-up to the cent, beside the
+        yearly total that is charged. A monthly Price reads `9.99 USD/month
+        incl. VAT`. Only cells the row has are replaced. A cell keeps its stored
+        text when its plan has no Price (`free`), when billing is not
+        configured, or when the Price is neither monthly nor yearly, has no
+        fixed amount or adds tax on top. Still a string cell: the response shape
+        does not change. With `lang`, the text follows the locale's
+        `price.yearly` / `price.monthly` template from the `i18n` map, with the
+        locale's decimal mark (`4,08 USD/Monat, …`); without that template it is
+        the English text.
       responses:
         '200':
           description: >-
@@ -207,6 +248,90 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /plans/table:
+    get:
+      operationId: getPlanTable
+      tags:
+        - plans
+      summary: The plan comparison matrix, plan columns only
+      security: []
+      parameters:
+        - name: lang
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 35
+          description: >-
+            Optional language tag, e.g. `de` or `de-AT` (#222). Row labels and
+            string values come from the `plans` document's `i18n` map for that
+            tag, else for its primary language (`de-AT` uses `de`), compared
+            case-insensitively; a text the map lacks, or has blank, stays
+            English. A translated label that would collide with another row's
+            label keeps its English. Any value is accepted: an absent, unknown
+            or malformed tag (`de-`, `de-!!x`) returns the English answer. Never
+            a cache key; `limits` is never translated.
+      description: >
+        The same matrix as `GET /plans`, cached and with the same generated
+        price row (#214), but without `limits` (#223). For a page that renders
+        every top-level key as a plan column, such as the website's pricing
+        table; the app, which reads `limits`, uses `GET /plans`. Translated by
+        `lang` exactly as `GET /plans` is (#222).
+      responses:
+        '200':
+          description: >-
+            One entry per plan, each mapping active property labels to their
+            values
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanTable'
+        '404':
+          description: No matrix has been published (the `plans` document does not exist).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /plans/refresh:
+    post:
+      tags:
+        - admin
+        - plans
+      operationId: refreshPlans
+      summary: Apply an edit of the plan matrix at once
+      description: >
+        Drops the server's copy of the `plans` document (#207), so the next `GET
+        /plans`, and
+
+        the next check of an enforced limit, reads the edited matrix instead of
+        the copy kept
+
+        for up to an hour. For the operator admin SPA (`matter-manager-admin`),
+        after the matrix
+
+        was edited. Nothing is read or written; shared caches may still hold the
+        public answer
+
+        of `GET /plans` for its `max-age`.
+
+
+        **Only the `customerservice` role**, checked before anything else, as on
+        the catalogue
+
+        refresh operations.
+      responses:
+        '204':
+          description: The copy was dropped; the next read sees the stored document.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >
+            The caller does not hold the `customerservice` role. Identical for
+            every request.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/NotAnOperator'
   /escrowkey:
     get:
       operationId: getEscrowKey
@@ -2948,10 +3073,31 @@ paths:
         unpaid, incomplete and paused ones, and prices this deployment does not
         sell, grant
 
-        nothing (free). The plan is set exactly as `PUT /customer` sets it, so a
+        nothing (free). A past-due subscription grants it for 14 days from its
+        failed renewal
+
+        only (#199). The plan is set exactly as `PUT /customer` sets it, so a
         downgrade
 
         starts the read-only grace (#57).
+
+
+        `invoice.payment_action_required` (#199) is handled like a subscription
+        event. Payment
+
+        incidents (#199) are read back from Stripe by their charge:
+        `charge.dispute.created` and
+
+        `radar.early_fraud_warning.created` are logged as alerts and recorded in
+        the account's
+
+        history, nothing else; `charge.refunded` likewise, and a full refund of
+        a charge that
+
+        paid a subscription invoice ends that subscription at once (the plan
+        follows; a
+
+        complimentary plan stays).
 
 
         Every failure answer makes Stripe retry later, which runs the event
@@ -4621,11 +4767,9 @@ components:
         document. Each entry maps a property label to its value for that plan —
         a number or a
 
-        display string, exactly as stored. Labels and values are source copy for
-        the client to
-
-        localize. The `projectLimit` row's values are display copy here too: the
-        limits a client
+        display string, exactly as stored, or translated when the request's
+        `lang` has a map in the document's `i18n` (#222). The `projectLimit`
+        row's values are display copy here too: the limits a client
 
         acts on are a profile's `projectLimit` and `planProjectLimit`.
 
@@ -4669,6 +4813,23 @@ components:
           Pinned to what the client guard accepts (strings and finite numbers);
           anything else in the stored document is an operator error the contract
           should refuse, not pass through.
+        additionalProperties:
+          type:
+            - string
+            - number
+    PlanTable:
+      type: object
+      description: >
+        `PlanMatrix` without `limits` (#223): one entry per plan, keyed by the
+        plan's name as stored, each mapping a property label to its value - a
+        number or a display string, exactly as stored, except the generated
+        price row (#214) and the translations a `lang` asks for (#222).
+      additionalProperties:
+        type: object
+        x-note: >-
+          The same cell rule as `PlanMatrix`'s plans: strings and finite numbers
+          only. Kept as its own schema rather than shared, so `PlanMatrix`'s
+          generated client type does not change.
         additionalProperties:
           type:
             - string
@@ -4921,6 +5082,28 @@ components:
           type: string
           format: date-time
           description: When Stripe will attempt the payment.
+        interval:
+          type: string
+          enum:
+            - day
+            - week
+            - month
+            - year
+          description: >-
+            The billing period of the Price this payment is for (#220), with
+            `intervalCount`: `year` and `1` is "per year". From the
+            subscription's own Price, which may be an older one than today's
+            offer; on a `changing` account whose payment starts the scheduled
+            plan, that plan's Price. Both present or both absent: absent when
+            the Price is not one the backend is configured with, and on an
+            amount cached before this field existed (until the next sync).
+        intervalCount:
+          type: integer
+          format: int32
+          minimum: 1
+          description: >-
+            How many `interval`s one billing period lasts; present exactly when
+            `interval` is.
     AccountChange:
       type: object
       description: The change a `changing` account is waiting for.
@@ -5008,6 +5191,27 @@ components:
             True when the subscription ends at `currentPeriodEnd` instead of
             renewing: set to cancel at the period end, or (flexible billing
             mode) a `cancel_at` at exactly the period end.
+        invoiceUrl:
+          type: string
+          format: uri
+          description: >-
+            Stripe's hosted page of the invoice the subscription waits on
+            (#199): while `past_due`, `unpaid` or `incomplete` with an open
+            latest invoice. There the customer pays with another card, or
+            confirms a payment that needs authentication (3DS). Absent
+            otherwise.
+        pastDueUntil:
+          type: string
+          format: date-time
+          description: >-
+            When a `past_due` subscription stops granting the plan (#199): 14
+            days after its open latest invoice was finalized (Stripe's
+            `status_transitions.finalized_at`, the renewal's first automatic
+            charge; else the invoice's `created`). Present while the account is
+            `past_due` with that moment known and still ahead; absent once it
+            has passed (the plan is dropped at that moment), and on a past-due
+            subscription without that moment, which keeps the plan until Stripe
+            ends it.
         pendingChange:
           type: object
           description: >-
@@ -5606,7 +5810,11 @@ components:
             is that day, #181), `stripe-customer-unlinked` (the account's Stripe
             customer was forgotten because Stripe deleted it or no longer knows
             it; the next Checkout creates a fresh one; no `by`, `note` says why,
-            #195). Later issues add events; the set is open.
+            #195), and the payment incidents (#199, system entries, no `by`):
+            `charge-disputed`, `fraud-warning` (Stripe Radar's early fraud
+            warning), `charge-refunded` (in full; a subscription the charge paid
+            ended at once) and `charge-partially-refunded`. Later issues add
+            events; the set is open.
         note:
           type: string
           description: >-
@@ -6042,8 +6250,9 @@ components:
         pinning the one value it can carry. Named schemas rather than inline
         copies, because `not-an-operator` is answered by several operations -
         `PATCH /profile`, `PUT /customer`, `GET /customer`, the catalogue
-        refresh operations and `/admin/users/diverged*`, by the same role check
-        - and two copies of a `const` are two things that can come to disagree.
+        refresh operations, `POST /plans/refresh` and `/admin/users/diverged*`,
+        by the same role check - and two copies of a `const` are two things that
+        can come to disagree.
 
         Spelled out rather than composed from `Problem` with an `allOf`: the
         contract checker (`backend/test/support/contract.ts`) supports neither
