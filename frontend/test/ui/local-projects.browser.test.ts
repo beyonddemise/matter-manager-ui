@@ -1,7 +1,7 @@
 import PouchDB from 'pouchdb-browser'
 import { afterEach, describe, expect, it } from 'vitest'
 import { projectRepositories } from '../../src/data/index.js'
-import type { CachedProfile } from '../../src/data/local-cache.js'
+import type { CachedProfile, LocalCache } from '../../src/data/local-cache.js'
 import { encodeBase64 } from '../../src/domain/crypto/base64.js'
 import { decryptField, deriveKid, encryptField } from '../../src/domain/crypto/envelope.js'
 import {
@@ -11,10 +11,11 @@ import {
 } from '../../src/domain/documents/keys.js'
 import { PROJECT_DOCUMENT_ID } from '../../src/domain/documents/project.js'
 import { followedByKeptCopy } from '../../src/ui/composition.js'
-import { withDestroyLock } from '../../src/ui/db/db-lock.js'
+import { PROFILE_LOCK_NAME, withDestroyLock, withProfileLock } from '../../src/ui/db/db-lock.js'
 import { ensureDeviceKey } from '../../src/ui/db/device-key.js'
 import { createProjectKeys, fieldCipher, unlockProject } from '../../src/ui/db/keyring.js'
 import {
+  LOCAL_CACHE_DATABASE_NAME,
   localDatabase,
   localProfileCache,
   PROJECT_DATABASE_NAME,
@@ -43,8 +44,9 @@ import { cachedProfileOf, type Profile } from '../../src/ui/profile.js'
 import { orderedProfileWrites } from '../../src/ui/profile-writes.js'
 import { projectActionRunning } from '../../src/ui/project-busy.js'
 import { ProjectCreationError } from '../../src/ui/projects.js'
+import { decodeRefreshClaims } from '../../src/ui/startup.js'
 import { pullOnce } from '../../src/ui/sync/replication.js'
-import { pouchRefreshTokenStore } from '../../src/ui/tokens.js'
+import { pouchRefreshTokenStore, readStoredRefreshToken } from '../../src/ui/tokens.js'
 
 /** Whether a database holds any document, opened fresh so no memoised handle can answer. */
 async function documentCount(name: string): Promise<number> {
@@ -517,20 +519,26 @@ describe('resolving the account to stamp', () => {
    * Sources for `resolveAccount`, each overridable; by default signed in as the fetched account
    * with nothing cached. Writes go through a real ordering over a cache that records them.
    */
-  function sources(overrides: Partial<AccountSources> = {}, refuse = false) {
-    const remembered: string[] = []
+  function sources(
+    overrides: Partial<AccountSources> = {},
+    refuse = false,
+    session: () => string | undefined = () => fetched.sub,
+  ) {
+    const remembered: CachedProfile[] = []
     const cache = {
       writeProfile: async (profile: CachedProfile) => {
         if (refuse) throw new Error('full')
-        remembered.push(profile.sub)
+        remembered.push(profile)
       },
     }
     const all: AccountSources = {
       cachedSub: async () => undefined,
       signedIn: async () => true,
-      sessionAccount: async () => fetched.sub,
       fetchProfile: async () => fetched,
-      writes: orderedProfileWrites(() => cache),
+      writes: orderedProfileWrites(
+        () => cache,
+        async (account) => session() === account,
+      ),
       ...overrides,
     }
     return { all, remembered }
@@ -576,16 +584,13 @@ describe('resolving the account to stamp', () => {
     const { all, remembered } = sources()
 
     expect(await resolveAccount(all)).toBe('google|2')
-    expect(remembered).toEqual(['google|2'])
+    expect(remembered.map((profile) => profile.sub)).toEqual(['google|2'])
   })
 
   it('caches nothing when the session ended while the profile was asked for (#507)', async () => {
     const held = heldFetch()
     let session: string | undefined = fetched.sub
-    const { all, remembered } = sources({
-      fetchProfile: held.fetchProfile,
-      sessionAccount: async () => session,
-    })
+    const { all, remembered } = sources({ fetchProfile: held.fetchProfile }, false, () => session)
 
     const resolving = resolveAccount(all)
     await held.asked
@@ -604,13 +609,11 @@ describe('resolving the account to stamp', () => {
     // Its ticket is taken before the fetch, so it is older than any taken from here on.
     await held.asked
     // Startup asks later and answers first.
-    expect(await all.writes.ticket()(cachedProfileOf({ ...fetched, sub: 'newer' }, 'now'))).toBe(
-      'written',
-    )
+    expect(await all.writes.ticket()(cachedProfileOf(fetched, 'newer'))).toBe('written')
     held.answer(fetched)
 
     expect(await resolving).toBe('google|2')
-    expect(remembered).toEqual(['newer'])
+    expect(remembered.map((profile) => profile.fetchedAt)).toEqual(['newer'])
   })
 
   it('treats an unreadable cache like an empty one', async () => {
@@ -1415,5 +1418,124 @@ describe('a kept copy follows its server project (#429)', () => {
     const { keptFrom: _gone, ...rest } = entry
     expect(await localProfileCache().readLocalProjects()).toEqual([rest])
     expect(await pullKeptChanges(entry.dbName, pullFrom(server))).toBeUndefined()
+  })
+})
+
+// The cached profile sits only beside its own account's stored session (#522, #524). A second
+// handle on `mm-local` stands in for another tab: tabs share the database, not this module's
+// memory, so nothing in-memory can order one tab's writes with the other's.
+describe('the cached profile beside its own session', () => {
+  const refreshTokenOf = (sub: string) =>
+    `e30.${btoa(JSON.stringify({ sub })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.sig`
+  const answerFor = (sub: string): CachedProfile => ({ sub, fetchedAt: '2026-12-26T08:00:00.000Z' })
+  /** Another tab: its own handle on the same `mm-local`. */
+  const otherTab = () => pouchRefreshTokenStore(new PouchDB(LOCAL_CACHE_DATABASE_NAME))
+
+  it('skips an answer asked before another tab signed in as someone else (#524)', async () => {
+    await pouchRefreshTokenStore(localDatabase()).write(refreshTokenOf('google|a'))
+    const write = localProjectDefaults.profileWrites.ticket()
+
+    await otherTab().write(refreshTokenOf('github|b'))
+
+    expect(await write(answerFor('google|a'))).toBe('skipped')
+    expect(await localProfileCache().readProfile()).toBeUndefined()
+  })
+
+  it('skips an answer asked before sign-out removed the token (#522)', async () => {
+    const store = pouchRefreshTokenStore(localDatabase())
+    await store.write(refreshTokenOf('google|a'))
+    const write = localProjectDefaults.profileWrites.ticket()
+
+    await store.clear()
+
+    expect(await write(answerFor('google|a'))).toBe('skipped')
+    expect(await localProfileCache().readProfile()).toBeUndefined()
+  })
+
+  it('still caches an answer for the account that is signed in', async () => {
+    await pouchRefreshTokenStore(localDatabase()).write(refreshTokenOf('google|a'))
+    const write = localProjectDefaults.profileWrites.ticket()
+
+    expect(await write(answerFor('google|a'))).toBe('written')
+    expect(await localProfileCache().readProfile()).toMatchObject({ sub: 'google|a' })
+  })
+
+  /** An ordering over `cache` that checks the stored session, as the real one does. */
+  const checkedWrites = (cache: () => Pick<LocalCache, 'writeProfile'>) =>
+    orderedProfileWrites(cache, async (account) => {
+      const token = await readStoredRefreshToken(localDatabase())
+      return token !== undefined && decodeRefreshClaims(token)?.sub === account
+    })
+
+  /**
+   * Settles once some context is waiting for the profile lock. Raced against the work that would
+   * otherwise finish unhindered, so each test settles the same way every run: without the lock
+   * that work wins the race and the assertions fail, with it the waiter shows up here.
+   */
+  const waitingForProfileLock = async (): Promise<void> => {
+    for (;;) {
+      const { pending = [] } = await navigator.locks.query()
+      if (pending.some((lock) => lock.name === PROFILE_LOCK_NAME)) return
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+  }
+
+  /** A deferred step: `reached` settles when the work gets there, `release` lets it go on. */
+  const pause = () => {
+    let arrive: () => void = () => undefined
+    const reached = new Promise<void>((resolve) => (arrive = resolve))
+    let release: () => void = () => undefined
+    const released = new Promise<void>((resolve) => (release = resolve))
+    const stop = () => {
+      arrive()
+      return released
+    }
+    return { reached, release, stop }
+  }
+
+  it('makes a new token in another tab wait for a write under way, then clears it (#522, #524)', async () => {
+    await pouchRefreshTokenStore(localDatabase()).write(refreshTokenOf('google|a'))
+    // The write passes its check, then stalls inside its put until the test lets it go.
+    const atPut = pause()
+    const writes = checkedWrites(() => ({
+      async writeProfile(profile: CachedProfile) {
+        await atPut.stop()
+        await localProfileCache().writeProfile(profile)
+      },
+    }))
+    const writing = writes.ticket()(answerFor('google|a'))
+    await atPut.reached
+
+    const signingIn = otherTab().write(refreshTokenOf('github|b'))
+    await Promise.race([signingIn, waitingForProfileLock()])
+    atPut.release()
+
+    expect(await writing).toBe('written')
+    await signingIn
+    expect(await localProfileCache().readProfile()).toBeUndefined()
+    expect(await pouchRefreshTokenStore(localDatabase()).read()).toBe(refreshTokenOf('github|b'))
+  })
+
+  it('makes a write wait for a sign-in between its clear and its put, then skips it (#522)', async () => {
+    await pouchRefreshTokenStore(localDatabase()).write(refreshTokenOf('google|a'))
+    const write = checkedWrites(localProfileCache).ticket()
+    // Another tab's sign-in, held in the gap: the profile cleared, the old token still stored.
+    const inGap = pause()
+    const signingIn = withProfileLock(async () => {
+      await localProfileCache().clearProfile()
+      await inGap.stop()
+      const db = new PouchDB(LOCAL_CACHE_DATABASE_NAME)
+      const { _rev } = await db.get('_local/refresh-token')
+      await db.put({ _id: '_local/refresh-token', _rev, token: refreshTokenOf('github|b') })
+    })
+    await inGap.reached
+
+    const writing = write(answerFor('google|a'))
+    await Promise.race([writing, waitingForProfileLock()])
+    inGap.release()
+    await signingIn
+
+    expect(await writing).toBe('skipped')
+    expect(await localProfileCache().readProfile()).toBeUndefined()
   })
 })

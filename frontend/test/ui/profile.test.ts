@@ -16,6 +16,9 @@ import {
 import { orderedProfileWrites } from '../../src/ui/profile-writes.js'
 import { forgetTokens, rememberAccessToken } from '../../src/ui/tokens.js'
 
+/** A stored session that is every answer's account: these tests are about the order alone. */
+const anySession = async (): Promise<boolean> => true
+
 const PROFILE: Profile = {
   sub: 'google|1234',
   email: 'ada@example.com',
@@ -183,7 +186,7 @@ describe('resolving the locale to render with', () => {
     // Startup's read has no timeout. If it answers after a reread that followed a plan change,
     // its older profile must not replace the newer one: the ticket is taken before the fetch.
     const { cache, writes } = fakeCache()
-    const ordered = orderedProfileWrites(() => cache)
+    const ordered = orderedProfileWrites(() => cache, anySession)
     let answer = (_profile: Profile) => {}
     const held = {
       read: () =>
@@ -205,7 +208,7 @@ describe('resolving the locale to render with', () => {
     // A locale chosen on another device reaches this one through whichever answer is newest.
     // Startup's older answer must not switch the page back, nor leave the newer locale unapplied.
     const { cache } = fakeCache()
-    const ordered = orderedProfileWrites(() => cache)
+    const ordered = orderedProfileWrites(() => cache, anySession)
     let answer = (_profile: Profile) => {}
     const held = {
       read: () =>
@@ -230,7 +233,7 @@ describe('resolving the locale to render with', () => {
   it('applies "auto" when the answer that won set the locale back to automatic (#501)', async () => {
     // `auto` is cached as no locale at all; that still means "follow the browser", not "unknown".
     const { cache } = fakeCache({ sub: 'google|1234', locale: 'de', fetchedAt: 'before' })
-    const ordered = orderedProfileWrites(() => cache)
+    const ordered = orderedProfileWrites(() => cache, anySession)
     let answer = (_profile: Profile) => {}
     const held = {
       read: () =>
@@ -251,7 +254,7 @@ describe('resolving the locale to render with', () => {
 
   it('applies nothing when the answer that won holds a locale this build does not know (#501)', async () => {
     const { cache } = fakeCache({ sub: 'google|1234', locale: 'de', fetchedAt: 'before' })
-    const ordered = orderedProfileWrites(() => cache)
+    const ordered = orderedProfileWrites(() => cache, anySession)
     let answer = (_profile: Profile) => {}
     const held = {
       read: () =>

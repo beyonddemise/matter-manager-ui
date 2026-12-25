@@ -3109,7 +3109,10 @@ describe('upgrading', () => {
         }
       },
       // The ordering writes to the store's cache: this one, which records.
-      profileWrites: orderedProfileWrites(() => store.cache()),
+      profileWrites: orderedProfileWrites(
+        () => store.cache(),
+        async () => true,
+      ),
     }
     const { element } = await mount({
       store,
