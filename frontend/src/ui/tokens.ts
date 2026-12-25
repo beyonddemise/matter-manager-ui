@@ -22,6 +22,7 @@
 
 import { localCache } from '../data/local-cache.js'
 import { withProfileLock } from './db/db-lock.js'
+import { decodeRefreshClaims } from './startup.js'
 
 /**
  * How long before its stated expiry a token stops being offered, in seconds.
@@ -160,6 +161,18 @@ export async function readStoredRefreshToken(db: PouchDB.Database): Promise<stri
   }
 }
 
+/**
+ * Whether two refresh tokens are the same account's: identical, or both carrying the same `sub`.
+ * A token that cannot be decoded counts as another account's, so the profile is forgotten
+ * rather than kept on a guess.
+ */
+function sameAccount(stored: string | undefined, next: string): boolean {
+  if (stored === next) return true
+  if (stored === undefined) return false
+  const before = decodeRefreshClaims(stored)?.sub
+  return before !== undefined && before === decodeRefreshClaims(next)?.sub
+}
+
 /** Where the refresh token is kept: a `_local/` document, never replicated. */
 const REFRESH_TOKEN_ID = '_local/refresh-token'
 
@@ -196,14 +209,15 @@ export function pouchRefreshTokenStore(db: PouchDB.Database): RefreshTokenStore 
         } catch {
           existing = undefined
         }
-        // A different token is a new sign-in, and maybe somebody else's: an expired session keeps
-        // local data. The cached profile is the old token's, and read in the window before the new
-        // one is fetched it would stamp and filter the newcomer's projects as the previous
-        // account's. Forgotten first, so the new token never sits beside it. Every way in stores
-        // a token here - email, passkey, and the Google and GitHub redirects through the first
-        // exchange - so this one place covers them all. A refresh stores the same token (#209), so
-        // nothing is forgotten then. A cache that refuses does not stop the sign-in.
-        if (existing?.token !== token) {
+        // A token for another account is a new sign-in, maybe somebody else's: an expired
+        // session keeps local data. The cached profile is the old account's, and read in the
+        // window before the new one is fetched it would stamp and filter the newcomer's projects
+        // as the previous account's. Forgotten first, so the new token never sits beside it.
+        // Every way in stores a token here - email, passkey, and the Google and GitHub redirects
+        // through the first exchange - so this one place covers them all. A refresh stores a
+        // successor token for the same account (backend #27), and the profile stays then (#535).
+        // A cache that refuses does not stop the sign-in.
+        if (!sameAccount(existing?.token, token)) {
           await localCache(db)
             .clearProfile()
             .catch(() => undefined)
