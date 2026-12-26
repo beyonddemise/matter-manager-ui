@@ -37,8 +37,21 @@ permissions:
 
 jobs:
   deploy:
-    name: Cloudflare Pages
+    name: Cloudflare Pages (${{ matrix.project }})
     runs-on: ubuntu-latest
+    # One build, two Pages projects: production and staging (#532). Each project carries its own
+    # API_ORIGIN and COUCHDB_URL for the /api and /db forwarders, and nothing in the build is
+    # environment-specific, so the same commit goes to both. A separate project rather than a
+    # `staging` branch of matter-manager-app: Pages variables exist only per production/preview
+    # environment, so a branch would share every preview's settings and could reach production.
+    #
+    # Both are created once, with `main` as the production branch (see the Deploy step), so a
+    # push to main is production in each; a hand dispatch of another branch is a preview in
+    # each. Not fail-fast: a staging outage must not cancel a production deploy half-way.
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [matter-manager-app, matter-manager-app-staging]
     env:
       # Read through the environment rather than interpolated straight into a `run:` block.
       # `${{ }}` substitution happens before the shell sees the script, so a branch name is
@@ -78,7 +91,10 @@ jobs:
       - name: Refuse a branch name that is not a branch name
         id: branch
         run: |
-          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$'; then
+          # Bash's own match, not `printf | grep`: grep tests line by line, so a value with an
+          # embedded newline passed when any one line matched, and under pipefail `grep -q`
+          # can exit before printf finishes writing (SC2337).
+          if ! [[ $BRANCH =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$ ]]; then
             echo "Refusing to deploy: the branch name is not in [A-Za-z0-9._/-]." >&2
             exit 1
           fi
@@ -164,12 +180,13 @@ jobs:
       # for "works on main" to stop being true.
       #
       # The project must already exist: `wrangler pages deploy` can create one interactively,
-      # and an Actions runner is not a TTY, so it errors instead. `matter-manager-app` was
+      # and an Actions runner is not a TTY, so it errors instead. Each project in the matrix was
       # created once, from a machine with credentials, with
-      # `cf pages projects create --name matter-manager-app --production-branch main`
-      # (`npx wrangler pages project create matter-manager-app --production-branch=main` does
-      # the same thing). The production branch is fixed at creation for a Direct Upload
-      # project, so getting it wrong there makes every deploy a preview.
+      # `cf pages projects create --name <project> --production-branch main`
+      # (`npx wrangler pages project create <project> --production-branch=main` does the same
+      # thing). The production branch is fixed at creation for a Direct Upload project, so
+      # getting it wrong there makes every deploy a preview. A new project also needs its
+      # API_ORIGIN and COUCHDB_URL production variables before the forwarders can answer.
       # See docs/adr/0014-cloudflare-pages-deployment.md.
       - name: Deploy
         id: deploy
@@ -220,7 +237,7 @@ jobs:
           # line would be the injection the check exists to prevent.
           command: >-
             pages deploy dist
-            --project-name=matter-manager-app
+            --project-name=${{ matrix.project }}
             --branch=${{ steps.branch.outputs.name }}
 
       # The one fact nothing else reveals: did a Function run?
