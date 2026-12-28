@@ -216,7 +216,8 @@ paths:
         limits alike: an edit applies within the hour, or at once after an
         operator's
 
-        `POST /plans/refresh`.
+        `POST /plans/refresh`. A publish through `PUT /plans` (#240) applies at
+        once.
 
 
         One row's text is generated (#214): in the row stored with `"key":
@@ -244,6 +245,124 @@ paths:
                 $ref: '#/components/schemas/PlanMatrix'
         '404':
           description: No matrix has been published (the `plans` document does not exist).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+        - admin
+        - plans
+      operationId: putPlans
+      summary: Publish the plan matrix
+      description: >
+        Replaces the whole `plans` document (#240), for the admin console's plans
+        editor: what `GET /plans/document` reads, edited. The body is the whole
+        matrix: a body without `i18n` removes the translations.
+
+
+        **Validated** before anything is read or written; a refusal lists every
+        invalid field at once (400 `invalid-plans`, one `errors` entry per field
+        as a JSON Pointer into the body). Beyond the schema: `key` and
+        `property` are unique across rows; a row keyed `projectLimit` must
+        exist; in the rows keyed `projectLimit` and `memberLimit`, active or
+        not, every cell is a whole number from 0 (a JSON number or digits) or
+        `Unlimited` (any case, optional `*`). Those are exactly the cells the
+        entitlement checks read as limits, so every accepted matrix states a
+        limit for every plan.
+
+
+        **Revisions.** Send the `ETag` of the `GET /plans/document` the edit
+        started from in `If-Match`. Another publish since then is 409
+        `plans-changed`: reload and apply the edit again. When a matrix is
+        stored, `If-Match` is required (428 `revision-required`; `*` counts as
+        absent). The first publish on a deployment without a matrix sends none,
+        and is 409 `plans-changed` if another publish created one meanwhile.
+
+
+        **Applies at once.** The server's cached copy (#207) is dropped, so the
+        next `GET /plans` and every limit check read the new matrix; shared
+        caches may still hold `GET /plans` for its `max-age`.
+
+
+        **Audited.** Each publish appends an entry to `GET /plans/history`, in
+        the same write: a publish that fails leaves neither.
+
+
+        **Lowered limits** apply to new accounts and to plan switches. An
+        account keeps a higher project limit it has already been granted (a
+        legacy plan, ADR 0020), so nothing is locked at publish time; a lower
+        member limit refuses only new invites.
+
+
+        **Only the `customerservice` role**, checked before anything else.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema:
+            type: string
+          description: >-
+            The `ETag` of the matrix this edit started from. Absent only for the
+            first publish.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlansDocument'
+      responses:
+        '200':
+          description: Published; the stored matrix, as `GET /plans/document` now reads it.
+          headers:
+            ETag:
+              required: true
+              description: The new revision, for the next edit's `If-Match`.
+              schema:
+                type: string
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlansDocument'
+        '400':
+          description: >-
+            The matrix is invalid; nothing was written. `errors` names every
+            invalid field.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PlansInvalid'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >
+            The caller does not hold the `customerservice` role. Identical for
+            every request.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/NotAnOperator'
+        '409':
+          description: >-
+            The matrix changed since the revision in `If-Match` was read, or a
+            first publish lost to another; nothing was written.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/PlansChanged'
+        '428':
+          description: A matrix is stored and the request sent no `If-Match`; nothing was written.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/RevisionRequired'
+        '500':
+          description: CouchDB failed; nothing was written, and the matrix in use is unchanged.
           content:
             application/problem+json:
               schema:
@@ -332,6 +451,104 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/NotAnOperator'
+  /plans/document:
+    get:
+      tags:
+        - admin
+        - plans
+      operationId: getPlansDocument
+      summary: The plan matrix as the editor edits it
+      description: >
+        The stored `plans` document (#240): every row, active or not, with its
+        `key`, the cells as stored, and the `i18n` translations; no generated
+        prices, no translation applied. Exactly what `PUT /plans` accepts back.
+        Read from CouchDB, never from the server's cache, so its `ETag` is the
+        current revision.
+
+
+        A document edited by hand may hold fields `PUT /plans` refuses; they are
+        served as stored, and the editor must drop them to publish.
+
+
+        **Only the `customerservice` role.**
+      responses:
+        '200':
+          description: The stored matrix.
+          headers:
+            ETag:
+              required: true
+              description: The revision, for `PUT /plans`'s `If-Match`.
+              schema:
+                type: string
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlansDocument'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >
+            The caller does not hold the `customerservice` role. Identical for
+            every request.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/NotAnOperator'
+        '404':
+          description: No matrix has been published; the first `PUT /plans` sends no `If-Match`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /plans/history:
+    get:
+      tags:
+        - admin
+        - plans
+      operationId: getPlansHistory
+      summary: Who published the plan matrix, when, and what changed
+      description: >
+        One entry per `PUT /plans` (#240), oldest first. Edits made in CouchDB
+        directly leave no entry. Read from CouchDB, never from the cache.
+
+
+        **Only the `customerservice` role.**
+      responses:
+        '200':
+          description: The publishes, oldest first; empty when the matrix was never published through the API.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PlansHistoryEntry'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >
+            The caller does not hold the `customerservice` role. Identical for
+            every request.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/NotAnOperator'
+        '404':
+          description: No matrix has been published.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /escrowkey:
     get:
       operationId: getEscrowKey
@@ -6250,7 +6467,8 @@ components:
         pinning the one value it can carry. Named schemas rather than inline
         copies, because `not-an-operator` is answered by several operations -
         `PATCH /profile`, `PUT /customer`, `GET /customer`, the catalogue
-        refresh operations, `POST /plans/refresh` and `/admin/users/diverged*`,
+        refresh operations, `POST /plans/refresh`, the plans editor's operations
+        and `/admin/users/diverged*`,
         by the same role check - and two copies of a `const` are two things that
         can come to disagree.
 
@@ -6296,6 +6514,246 @@ components:
         reason:
           type: string
           const: not-an-operator
+          description: >-
+            Pinned, so a handler that renamed it or stopped sending it fails the
+            contract check rather than silently becoming a refusal no client
+            recognises.
+    PlansDocument:
+      type: object
+      additionalProperties: false
+      description: >
+        The `plans` document as operators edit it (#240): `GET /plans/document`
+        serves it, `PUT /plans` takes it. Server fields (`_id`, `_rev`, the
+        history) are not part of it; the revision travels as the `ETag`.
+      required:
+        - properties
+      properties:
+        properties:
+          type: array
+          minItems: 1
+          description: >-
+            The rows, in the order a pricing page lists them. Unique `property`
+            labels and `key`s; one row keyed `projectLimit`.
+          items:
+            $ref: '#/components/schemas/PlansRow'
+        i18n:
+          type: object
+          description: >-
+            Translations (#222): per language tag, a map of English text (a
+            label or a string cell) to its translation. Tags are unique ignoring
+            case.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: string
+    PlansRow:
+      type: object
+      additionalProperties: false
+      description: >-
+        One property of every plan. A row keyed `projectLimit` or `memberLimit`
+        is also enforced, active or not, and its cells must be limits: a whole
+        number from 0, as a number or digits, or `Unlimited` (any case, optional
+        `*`).
+      required:
+        - property
+        - active
+        - free
+        - home
+        - pro
+      properties:
+        property:
+          type: string
+          minLength: 1
+          description: The label a pricing page shows.
+        key:
+          type: string
+          minLength: 1
+          description: >-
+            A machine name for rows the server reads: `projectLimit`,
+            `memberLimit`, `price` (#214). Absent on display-only rows.
+        active:
+          type: boolean
+          description: Whether `GET /plans` lists the row. An inactive limit row is still enforced.
+        free:
+          $ref: '#/components/schemas/PlansCell'
+        home:
+          $ref: '#/components/schemas/PlansCell'
+        pro:
+          $ref: '#/components/schemas/PlansCell'
+    PlansCell:
+      type:
+        - string
+        - number
+      description: The plan's value for the row, as `GET /plans` serves it.
+    PlansHistoryEntry:
+      type: object
+      additionalProperties: false
+      description: >-
+        One `PUT /plans` (#240). Rows are named by `key`, or by `property` when
+        they have none.
+      required:
+        - at
+        - by
+        - added
+        - removed
+        - changed
+        - limits
+      properties:
+        at:
+          type: string
+          format: date-time
+        by:
+          type: string
+          description: The operator's address.
+        added:
+          type: array
+          items:
+            type: string
+        removed:
+          type: array
+          items:
+            type: string
+        changed:
+          type: array
+          items:
+            type: string
+          description: Rows in both versions whose label, `active` or any cell differs.
+        reordered:
+          type: boolean
+          const: true
+          description: Present when rows in both versions changed order.
+        translationsChanged:
+          type: boolean
+          const: true
+          description: Present when `i18n` differs.
+        limits:
+          type: object
+          additionalProperties: false
+          description: >-
+            Every enforced cell that changed, by row key, then plan. `null`
+            where the row or cell did not exist.
+          properties:
+            projectLimit:
+              $ref: '#/components/schemas/PlansLimitChanges'
+            memberLimit:
+              $ref: '#/components/schemas/PlansLimitChanges'
+    PlansLimitChanges:
+      type: object
+      additionalProperties: false
+      properties:
+        free:
+          $ref: '#/components/schemas/PlansLimitChange'
+        home:
+          $ref: '#/components/schemas/PlansLimitChange'
+        pro:
+          $ref: '#/components/schemas/PlansLimitChange'
+    PlansLimitChange:
+      type: object
+      additionalProperties: false
+      required:
+        - from
+        - to
+      properties:
+        from:
+          type:
+            - string
+            - number
+            - 'null'
+        to:
+          type:
+            - string
+            - number
+            - 'null'
+    PlansInvalid:
+      type: object
+      additionalProperties: false
+      description: The plan matrix was refused by `PUT /plans` (#240); `errors` names every invalid field.
+      required:
+        - title
+        - status
+        - reason
+        - errors
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        reason:
+          type: string
+          const: invalid-plans
+          description: >-
+            Pinned, so a handler that renamed it or stopped sending it fails the
+            contract check rather than silently becoming a refusal no client
+            recognises.
+        errors:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - pointer
+              - detail
+            properties:
+              pointer:
+                type: string
+                description: >-
+                  RFC 6901 JSON Pointer into the request body, e.g.
+                  `/properties/0/home`; `""` for the whole body.
+              detail:
+                type: string
+                description: What is wrong there, for a person.
+    PlansChanged:
+      type: object
+      additionalProperties: false
+      description: The plan matrix changed since the revision the edit started from (#240).
+      required:
+        - title
+        - status
+        - reason
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        reason:
+          type: string
+          const: plans-changed
+          description: >-
+            Pinned, so a handler that renamed it or stopped sending it fails the
+            contract check rather than silently becoming a refusal no client
+            recognises.
+    RevisionRequired:
+      type: object
+      additionalProperties: false
+      description: A matrix is stored and the publish named no revision (#240).
+      required:
+        - title
+        - status
+        - reason
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        reason:
+          type: string
+          const: revision-required
           description: >-
             Pinned, so a handler that renamed it or stopped sending it fails the
             contract check rather than silently becoming a refusal no client
