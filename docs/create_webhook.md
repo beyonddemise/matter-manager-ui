@@ -20,12 +20,15 @@ own (#534). If both endpoints sit in one sandbox, every test purchase reaches bo
 - Under **Workbench → Webhooks**, look for an endpoint with the same URL that is left over from
   earlier. `scripts/stripe-golive-check.sh` (backend) expects exactly one enabled endpoint per
   URL, so never leave two.
-  - **To reuse it:** don't create another one. Open it, check its API version and events against
-    steps 3 and 4 below and edit them where they differ, then continue at
-    [Hand the signing secret to the API](#hand-the-signing-secret-to-the-api). If a running API
-    already uses it and only the version differs, follow
-    [When the backend pins a new Stripe API version](#when-the-backend-pins-a-new-stripe-api-version)
-    instead.
+  - **To reuse it:** don't create another one. Open it and check three things, then continue at
+    [Hand the signing secret to the API](#hand-the-signing-secret-to-the-api):
+    1. It is **enabled**. A disabled endpoint receives no events, so no plan would sync.
+    2. Its events match step 4 below. Add or remove events where they differ.
+    3. Its API version matches step 3 below. If it differs and a running API uses the endpoint,
+       don't edit the version: follow
+       [When the backend pins a new Stripe API version](#when-the-backend-pins-a-new-stripe-api-version),
+       creating the new endpoint with the events from step 4. If no API uses it yet, edit the
+       version in place.
   - **Otherwise:** delete it, then create a new one as below.
 
 ## Create the endpoint
