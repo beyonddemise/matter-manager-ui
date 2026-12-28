@@ -211,6 +211,30 @@ describe('finding inline scripts in a served shell', () => {
     expect(inlineScripts('<script type="application/ld+json">{"a":1}</script>')).toEqual([])
   })
 
+  it('counts every JavaScript MIME type, not only the common ones', () => {
+    const shell = [
+      '<script type="text/ecmascript">a()</script>',
+      '<script type="application/x-javascript">b()</script>',
+      '<script type=" TEXT/JavaScript ">c()</script>',
+    ].join('')
+    expect(inlineScripts(shell)).toEqual(['a()', 'b()', 'c()'])
+  })
+
+  it('accepts whitespace before the > of the closing tag, as HTML does', () => {
+    expect(inlineScripts('<script>a()</script >\n<script>b()</script\n>')).toEqual(['a()', 'b()'])
+  })
+
+  it("does not read src= inside another attribute's quoted value as a source", () => {
+    expect(inlineScripts('<script data-note=" src=x">run()</script>')).toEqual(['run()'])
+    expect(inlineScripts("<script title='a > src=b'>go()</script>")).toEqual(['go()'])
+  })
+
+  it('still skips a script with a real src, however it is quoted', () => {
+    const shell =
+      '<script src=/a.js></script><script SRC=\'/b.js\'></script><script defer src = "/c.js"></script>'
+    expect(inlineScripts(shell)).toEqual([])
+  })
+
   it('does not mistake an attribute that merely contains "src" for a source', () => {
     expect(inlineScripts('<script data-src="x">run()</script>')).toEqual(['run()'])
   })

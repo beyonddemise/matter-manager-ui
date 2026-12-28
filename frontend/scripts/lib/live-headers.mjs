@@ -135,8 +135,50 @@ export function formatFindings(findings) {
   return [...byHeader].flatMap(([header, diff]) => [header, ...diff])
 }
 
-/** Script types a browser executes. Anything else, such as `application/ld+json`, is data. */
-const EXECUTABLE = new Set(['', 'module', 'text/javascript', 'application/javascript'])
+/**
+ * Script types a browser executes: no type at all, `module`, and the JavaScript MIME type
+ * essences (WHATWG MIME Sniffing §4.6). Anything else, such as `application/ld+json`, is data.
+ */
+const EXECUTABLE = new Set([
+  '',
+  'module',
+  'application/ecmascript',
+  'application/javascript',
+  'application/x-ecmascript',
+  'application/x-javascript',
+  'text/ecmascript',
+  'text/javascript',
+  'text/javascript1.0',
+  'text/javascript1.1',
+  'text/javascript1.2',
+  'text/javascript1.3',
+  'text/javascript1.4',
+  'text/javascript1.5',
+  'text/jscript',
+  'text/livescript',
+  'text/x-ecmascript',
+  'text/x-javascript',
+])
+
+/**
+ * A `<script>` element: the opening tag's attributes, read so that a `>` inside a quoted value
+ * does not end the tag, then the body up to `</script` followed by whitespace, `/` or `>`, as
+ * HTML closes it.
+ */
+const SCRIPT = /<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi
+
+/** One attribute: its name, then an optional value, quoted or not. */
+const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
+
+/** The attributes of an opening tag by lowercased name; the first copy wins, as in HTML. */
+function attributesOf(source) {
+  const attributes = new Map()
+  for (const [, name, double, single, bare] of source.matchAll(ATTRIBUTE)) {
+    const key = name.toLowerCase()
+    if (!attributes.has(key)) attributes.set(key, double ?? single ?? bare ?? '')
+  }
+  return attributes
+}
 
 /**
  * The bodies of the inline scripts in a served page: those without a `src`, of a type the
@@ -147,17 +189,19 @@ const EXECUTABLE = new Set(['', 'module', 'text/javascript', 'application/javasc
  * JavaScript Detections does that whenever the shell is served without
  * `Cache-Control: no-transform`.
  *
- * A pattern, not a parser. It reads the shell Vite writes, not arbitrary HTML.
+ * A pattern, not a parser. It reads the shell Vite writes, not arbitrary HTML, but it reads
+ * attributes and closing tags the way HTML does, so a check that passes means what it says.
  *
  * @param {string} html the page as served
  * @returns {string[]}
  */
 export function inlineScripts(html) {
   const found = []
-  for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
-    if (/(?:^|\s)src\s*=/i.test(attributes)) continue
-    const type = /(?:^|\s)type\s*=\s*["']?([^"'\s>]*)/i.exec(attributes)?.[1] ?? ''
-    if (EXECUTABLE.has(type.toLowerCase())) found.push(body)
+  for (const [, source, body] of html.matchAll(SCRIPT)) {
+    const attributes = attributesOf(source)
+    if (attributes.has('src')) continue
+    const type = (attributes.get('type') ?? '').trim().toLowerCase()
+    if (EXECUTABLE.has(type)) found.push(body)
   }
   return found
 }

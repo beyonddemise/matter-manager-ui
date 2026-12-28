@@ -80,7 +80,6 @@ if (!response.ok) {
 }
 
 const findings = compareHeaders(rule.headers, response.headers)
-const injected = inlineScripts(await response.text())
 
 if (findings.length === 0) {
   const names = [...rule.headers.keys()].join(', ')
@@ -91,6 +90,15 @@ if (findings.length === 0) {
       '\n"-" is in _headers and not served; "+" is served and not in _headers.\n',
   )
   for (const line of formatFindings(findings)) console.error(line)
+}
+
+// Read after the header findings are printed, so a body that fails to arrive cannot lose them.
+let injected
+try {
+  injected = inlineScripts(await response.text())
+} catch (error) {
+  console.error(`\nCould not read the page body: ${error instanceof Error ? error.message : error}`)
+  process.exit(1)
 }
 
 if (injected.length === 0) {
