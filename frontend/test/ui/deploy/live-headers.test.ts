@@ -207,17 +207,15 @@ describe('finding inline scripts in a served shell', () => {
     expect(inlineScripts(shell)).toEqual(['import "/x.js"', 'go()'])
   })
 
-  it('ignores data blocks, which the policy does not execute', () => {
-    expect(inlineScripts('<script type="application/ld+json">{"a":1}</script>')).toEqual([])
-  })
-
-  it('counts every JavaScript MIME type, not only the common ones', () => {
+  it('counts an inline script whatever its type, since the build writes none', () => {
+    // No type list to keep complete: an encoded type (&#109;odule), a MIME type nobody listed,
+    // and a data block are all something that edited the page after the build.
     const shell = [
-      '<script type="text/ecmascript">a()</script>',
-      '<script type="application/x-javascript">b()</script>',
-      '<script type=" TEXT/JavaScript ">c()</script>',
+      '<script type="&#109;odule">a()</script>',
+      '<script type="text/ecmascript">b()</script>',
+      '<script type="application/ld+json">{"c":1}</script>',
     ].join('')
-    expect(inlineScripts(shell)).toEqual(['a()', 'b()', 'c()'])
+    expect(inlineScripts(shell)).toEqual(['a()', 'b()', '{"c":1}'])
   })
 
   it('accepts whitespace before the > of the closing tag, as HTML does', () => {

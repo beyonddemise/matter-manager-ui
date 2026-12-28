@@ -136,58 +136,31 @@ export function formatFindings(findings) {
 }
 
 /**
- * Script types a browser executes: no type at all, `module`, and the JavaScript MIME type
- * essences (WHATWG MIME Sniffing §4.6). Anything else, such as `application/ld+json`, is data.
- */
-const EXECUTABLE = new Set([
-  '',
-  'module',
-  'application/ecmascript',
-  'application/javascript',
-  'application/x-ecmascript',
-  'application/x-javascript',
-  'text/ecmascript',
-  'text/javascript',
-  'text/javascript1.0',
-  'text/javascript1.1',
-  'text/javascript1.2',
-  'text/javascript1.3',
-  'text/javascript1.4',
-  'text/javascript1.5',
-  'text/jscript',
-  'text/livescript',
-  'text/x-ecmascript',
-  'text/x-javascript',
-])
-
-/**
  * A `<script>` element: the opening tag's attributes, read so that a `>` inside a quoted value
  * does not end the tag, then the body up to `</script` followed by whitespace, `/` or `>`, as
  * HTML closes it.
  */
 const SCRIPT = /<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi
 
-/** One attribute: its name, then an optional value, quoted or not. */
-const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
+/** One attribute: its name, then an optional value, quoted or not, so a value is never read as a name. */
+const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g
 
-/** The attributes of an opening tag by lowercased name; the first copy wins, as in HTML. */
-function attributesOf(source) {
-  const attributes = new Map()
-  for (const [, name, double, single, bare] of source.matchAll(ATTRIBUTE)) {
-    const key = name.toLowerCase()
-    if (!attributes.has(key)) attributes.set(key, double ?? single ?? bare ?? '')
-  }
-  return attributes
+/** The attribute names of an opening tag, lowercased. */
+function attributeNames(source) {
+  return new Set([...source.matchAll(ATTRIBUTE)].map(([, name]) => name.toLowerCase()))
 }
 
 /**
- * The bodies of the inline scripts in a served page: those without a `src`, of a type the
- * browser runs.
+ * The bodies of the inline scripts in a served page: every `<script>` without a `src`.
  *
- * The built shell has none, and `script-src 'self'` would block any that appeared. One showing
- * up live means something between the build and the browser edited the page. Cloudflare's
- * JavaScript Detections does that whenever the shell is served without
+ * The built shell has none, of any type, and `script-src 'self'` would block one that ran. One
+ * showing up live means something between the build and the browser edited the page.
+ * Cloudflare's JavaScript Detections does that whenever the shell is served without
  * `Cache-Control: no-transform`.
+ *
+ * The type is deliberately not read: a list of executable types has to be complete and decoded
+ * (`&#109;odule` is `module`), while "none at all" needs neither. Attribute names are not
+ * entity-decoded in HTML, so finding `src` needs no decoding either.
  *
  * A pattern, not a parser. It reads the shell Vite writes, not arbitrary HTML, but it reads
  * attributes and closing tags the way HTML does, so a check that passes means what it says.
@@ -198,10 +171,7 @@ function attributesOf(source) {
 export function inlineScripts(html) {
   const found = []
   for (const [, source, body] of html.matchAll(SCRIPT)) {
-    const attributes = attributesOf(source)
-    if (attributes.has('src')) continue
-    const type = (attributes.get('type') ?? '').trim().toLowerCase()
-    if (EXECUTABLE.has(type)) found.push(body)
+    if (!attributeNames(source).has('src')) found.push(body)
   }
   return found
 }
