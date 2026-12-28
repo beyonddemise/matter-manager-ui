@@ -33,10 +33,10 @@ const GOOD = `
   Cache-Control: public, max-age=31536000, immutable
 
 /index.html
-  Cache-Control: no-cache
+  Cache-Control: no-cache, no-transform
 
 /
-  Cache-Control: no-cache
+  Cache-Control: no-cache, no-transform
 
 /sw.js
   Cache-Control: no-cache
@@ -123,10 +123,22 @@ describe('the deployment caching contract', () => {
     expect(output).toContain('/assets/')
   })
 
+  it('catches a shell Cloudflare is free to rewrite', () => {
+    // Without no-transform, Bot Fight Mode injects an inline script before </body> that the
+    // policy blocks, and every visit logs a CSP violation.
+    const { code, output } = scan(
+      GOOD.replace('/\n  Cache-Control: no-cache, no-transform', '/\n  Cache-Control: no-cache'),
+    )
+    expect(code).toBe(1)
+    expect(output).toContain('no-transform')
+  })
+
   it('catches a shell with no cache rule at all', () => {
     // Unstated is not safe. Without a rule the browser and the CDN each apply a heuristic,
     // and the two do not have to agree.
-    const { code, output } = scan(GOOD.replace('/index.html\n  Cache-Control: no-cache\n', ''))
+    const { code, output } = scan(
+      GOOD.replace('/index.html\n  Cache-Control: no-cache, no-transform\n', ''),
+    )
     expect(code).toBe(1)
     expect(output).toContain('/index.html')
   })

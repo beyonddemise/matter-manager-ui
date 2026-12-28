@@ -3,6 +3,7 @@ import {
   compareHeaders,
   comparePolicy,
   formatFindings,
+  inlineScripts,
 } from '../../../scripts/lib/live-headers.mjs'
 
 /**
@@ -185,5 +186,32 @@ describe('the printed diff', () => {
       '  + upgrade-insecure-requests',
       '  + script-src served more than once (browsers enforce the first)',
     ])
+  })
+})
+
+describe('finding inline scripts in a served shell', () => {
+  it('finds none in a shell that loads only bundled modules', () => {
+    const shell =
+      '<head><script type="module" crossorigin src="/assets/index-x.js"></script></head><body><app-shell></app-shell></body>'
+    expect(inlineScripts(shell)).toEqual([])
+  })
+
+  it('finds a script injected before </body>, as Cloudflare does', () => {
+    const shell =
+      '<body><app-shell></app-shell><script>(function(){window.__CF$cv$params={}})();</script></body>'
+    expect(inlineScripts(shell)).toEqual(['(function(){window.__CF$cv$params={}})();'])
+  })
+
+  it('counts an inline module and a script whose tag spans lines', () => {
+    const shell = '<script type="module">import "/x.js"</script>\n<script\n  id="a">go()</script>'
+    expect(inlineScripts(shell)).toEqual(['import "/x.js"', 'go()'])
+  })
+
+  it('ignores data blocks, which the policy does not execute', () => {
+    expect(inlineScripts('<script type="application/ld+json">{"a":1}</script>')).toEqual([])
+  })
+
+  it('does not mistake an attribute that merely contains "src" for a source', () => {
+    expect(inlineScripts('<script data-src="x">run()</script>')).toEqual(['run()'])
   })
 })

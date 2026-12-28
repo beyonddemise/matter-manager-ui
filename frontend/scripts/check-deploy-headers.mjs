@@ -89,6 +89,17 @@ const CONTRACT = [
 ]
 
 /**
+ * Paths whose responses Cloudflare must pass through unedited: `Cache-Control: no-transform`.
+ *
+ * Bot Fight Mode injects an inline JavaScript Detections script into every HTML response it is
+ * allowed to transform. The policy blocks it, so each visit logs a CSP violation, and the script
+ * cannot be allowed without weakening `script-src`: its hash changes with every response.
+ * Cloudflare does not inject into a no-transform response. It is enough for one matching rule to
+ * state it, because Cloudflare joins a header stated by several rules.
+ */
+const UNTRANSFORMED = ['/index.html', '/']
+
+/**
  * The headers the shell has to be served with, beyond caching.
  *
  * The Content-Security-Policy below was **measured** against the built bundle in a real browser
@@ -216,6 +227,21 @@ for (const { path, want, why } of CONTRACT) {
   }
 }
 
+for (const path of UNTRANSFORMED) {
+  const stated = rules
+    .filter((rule) => matcher(rule.path).test(path))
+    .some((rule) => parseCacheControl(rule.headers.get('cache-control') ?? '')?.has('no-transform'))
+  if (!stated) {
+    problems.push({
+      where: path,
+      what: 'no rule states Cache-Control: no-transform',
+      detail:
+        'Cloudflare then injects its inline bot-detection script, which the policy blocks on ' +
+        'every visit. Allowing it would take unsafe-inline or a per-response nonce.',
+    })
+  }
+}
+
 const servingShell = rules.filter((rule) => matcher(rule.path).test(SECURITY.path))
 
 for (const header of SECURITY.headers) {
@@ -279,7 +305,7 @@ for (const rule of servingShell.filter((candidate) =>
 
 if (problems.length === 0) {
   console.log(
-    'deploy headers: ok (shell and worker revalidate, fingerprinted assets pinned, shell locked down)',
+    'deploy headers: ok (shell and worker revalidate, fingerprinted assets pinned, shell locked down and untransformed)',
   )
   process.exit(0)
 }

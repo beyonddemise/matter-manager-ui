@@ -134,3 +134,30 @@ export function formatFindings(findings) {
   }
   return [...byHeader].flatMap(([header, diff]) => [header, ...diff])
 }
+
+/** Script types a browser executes. Anything else, such as `application/ld+json`, is data. */
+const EXECUTABLE = new Set(['', 'module', 'text/javascript', 'application/javascript'])
+
+/**
+ * The bodies of the inline scripts in a served page: those without a `src`, of a type the
+ * browser runs.
+ *
+ * The built shell has none, and `script-src 'self'` would block any that appeared. One showing
+ * up live means something between the build and the browser edited the page. Cloudflare's
+ * JavaScript Detections does that whenever the shell is served without
+ * `Cache-Control: no-transform`.
+ *
+ * A pattern, not a parser. It reads the shell Vite writes, not arbitrary HTML.
+ *
+ * @param {string} html the page as served
+ * @returns {string[]}
+ */
+export function inlineScripts(html) {
+  const found = []
+  for (const [, attributes, body] of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (/(?:^|\s)src\s*=/i.test(attributes)) continue
+    const type = /(?:^|\s)type\s*=\s*["']?([^"'\s>]*)/i.exec(attributes)?.[1] ?? ''
+    if (EXECUTABLE.has(type.toLowerCase())) found.push(body)
+  }
+  return found
+}
