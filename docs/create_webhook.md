@@ -73,11 +73,17 @@ own (#534). If both endpoints sit in one sandbox, every test purchase reaches bo
 ## Check it
 
 1. Buy a plan in the app with the test card `4242 4242 4242 4242`, any future expiry and any CVC.
-2. Under the endpoint's **Event deliveries**, every event should show **204**.
+2. Under the endpoint's **Event deliveries**, every event should show **204**. A 204 alone
+   doesn't prove the event was handled: an event of the other Stripe mode is answered 204 too.
 3. The API logs one line per delivery, for example
    `billing: webhook event evt_… (customer.subscription.updated) answered 204 in 312 ms`.
+   There must be no ERROR line for the same event id, in particular none saying
+   `billing: event evt_… (…) is a test-mode event, but STRIPE_SECRET_KEY is a live-mode key`
+   (or the reverse). That one means the endpoint and the key are in different modes.
    A delivery slower than `STRIPE_WEBHOOK_SLOW_THRESHOLD` (default `5s`) logs a WARN starting with
    `billing-slow-webhook:`.
+4. The account that bought the plan shows it, in the app's account view and in the admin console.
+   That proves the events were handled, not just received.
 
 A **400** delivery usually means `STRIPE_WEBHOOK_SECRET` doesn't belong to this endpoint. Copy the
 secret again and restart the API.
