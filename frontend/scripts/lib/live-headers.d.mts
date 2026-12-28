@@ -43,3 +43,5 @@ export function compareHeaders(
 ): Finding[]
 
 export function formatFindings(findings: readonly Finding[]): string[]
+
+export function inlineScripts(html: string): string[]

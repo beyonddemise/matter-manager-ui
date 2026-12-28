@@ -3,6 +3,7 @@ import {
   compareHeaders,
   comparePolicy,
   formatFindings,
+  inlineScripts,
 } from '../../../scripts/lib/live-headers.mjs'
 
 /**
@@ -185,5 +186,54 @@ describe('the printed diff', () => {
       '  + upgrade-insecure-requests',
       '  + script-src served more than once (browsers enforce the first)',
     ])
+  })
+})
+
+describe('finding inline scripts in a served shell', () => {
+  it('finds none in a shell that loads only bundled modules', () => {
+    const shell =
+      '<head><script type="module" crossorigin src="/assets/index-x.js"></script></head><body><app-shell></app-shell></body>'
+    expect(inlineScripts(shell)).toEqual([])
+  })
+
+  it('finds a script injected before </body>, as Cloudflare does', () => {
+    const shell =
+      '<body><app-shell></app-shell><script>(function(){window.__CF$cv$params={}})();</script></body>'
+    expect(inlineScripts(shell)).toEqual(['(function(){window.__CF$cv$params={}})();'])
+  })
+
+  it('counts an inline module and a script whose tag spans lines', () => {
+    const shell = '<script type="module">import "/x.js"</script>\n<script\n  id="a">go()</script>'
+    expect(inlineScripts(shell)).toEqual(['import "/x.js"', 'go()'])
+  })
+
+  it('counts an inline script whatever its type, since the build writes none', () => {
+    // No type list to keep complete: an encoded type (&#109;odule), a MIME type nobody listed,
+    // and a data block are all something that edited the page after the build.
+    const shell = [
+      '<script type="&#109;odule">a()</script>',
+      '<script type="text/ecmascript">b()</script>',
+      '<script type="application/ld+json">{"c":1}</script>',
+    ].join('')
+    expect(inlineScripts(shell)).toEqual(['a()', 'b()', '{"c":1}'])
+  })
+
+  it('accepts whitespace before the > of the closing tag, as HTML does', () => {
+    expect(inlineScripts('<script>a()</script >\n<script>b()</script\n>')).toEqual(['a()', 'b()'])
+  })
+
+  it("does not read src= inside another attribute's quoted value as a source", () => {
+    expect(inlineScripts('<script data-note=" src=x">run()</script>')).toEqual(['run()'])
+    expect(inlineScripts("<script title='a > src=b'>go()</script>")).toEqual(['go()'])
+  })
+
+  it('still skips a script with a real src, however it is quoted', () => {
+    const shell =
+      '<script src=/a.js></script><script SRC=\'/b.js\'></script><script defer src = "/c.js"></script>'
+    expect(inlineScripts(shell)).toEqual([])
+  })
+
+  it('does not mistake an attribute that merely contains "src" for a source', () => {
+    expect(inlineScripts('<script data-src="x">run()</script>')).toEqual(['run()'])
   })
 })

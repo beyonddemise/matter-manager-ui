@@ -22,8 +22,9 @@ material").
 These no longer need a person. Their results still belong in the release record.
 
 - **The live CSP.** From `frontend/`, run `npm run check:live-csp`. It fetches the production
-  app and compares its security headers with the `/*` rule in `frontend/public/_headers`. Pass:
-  it prints `live headers: ok` and exits 0. Any difference is printed as a diff and exits 1. Run
+  app and compares its security headers with the `/*` rule in `frontend/public/_headers`. It also
+  fails if the served page has an inline script, which means Cloudflare edited the shell. Pass: it
+  prints `live headers: ok` and `live shell: ok` and exits 0. Any difference is printed and exits 1. Run
   it by hand after each deployment. It is not in CI, because it checks the deployment, not the
   code. Script: [`frontend/scripts/check-live-csp.mjs`](../frontend/scripts/check-live-csp.mjs).
 - **The two-browser conflict journey.** Two browsers edit the same device offline, both

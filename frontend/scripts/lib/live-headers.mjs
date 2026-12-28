@@ -134,3 +134,44 @@ export function formatFindings(findings) {
   }
   return [...byHeader].flatMap(([header, diff]) => [header, ...diff])
 }
+
+/**
+ * A `<script>` element: the opening tag's attributes, read so that a `>` inside a quoted value
+ * does not end the tag, then the body up to `</script` followed by whitespace, `/` or `>`, as
+ * HTML closes it.
+ */
+const SCRIPT = /<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>([\s\S]*?)<\/script(?=[\s/>])[^>]*>/gi
+
+/** One attribute: its name, then an optional value, quoted or not, so a value is never read as a name. */
+const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g
+
+/** The attribute names of an opening tag, lowercased. */
+function attributeNames(source) {
+  return new Set([...source.matchAll(ATTRIBUTE)].map(([, name]) => name.toLowerCase()))
+}
+
+/**
+ * The bodies of the inline scripts in a served page: every `<script>` without a `src`.
+ *
+ * The built shell has none, of any type, and `script-src 'self'` would block one that ran. One
+ * showing up live means something between the build and the browser edited the page.
+ * Cloudflare's JavaScript Detections does that whenever the shell is served without
+ * `Cache-Control: no-transform`.
+ *
+ * The type is deliberately not read: a list of executable types has to be complete and decoded
+ * (`&#109;odule` is `module`), while "none at all" needs neither. Attribute names are not
+ * entity-decoded in HTML, so finding `src` needs no decoding either.
+ *
+ * A pattern, not a parser. It reads the shell Vite writes, not arbitrary HTML, but it reads
+ * attributes and closing tags the way HTML does, so a check that passes means what it says.
+ *
+ * @param {string} html the page as served
+ * @returns {string[]}
+ */
+export function inlineScripts(html) {
+  const found = []
+  for (const [, source, body] of html.matchAll(SCRIPT)) {
+    if (!attributeNames(source).has('src')) found.push(body)
+  }
+  return found
+}

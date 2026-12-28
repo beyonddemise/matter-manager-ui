@@ -12,11 +12,23 @@
 
 # The shell names which fingerprinted bundle to load. Cached, it names an old one forever, and
 # every immutable asset around it then correctly serves the wrong application.
+#
+# no-transform keeps Cloudflare from editing the shell on its way out. With Bot Fight Mode on,
+# the zone injects an inline JavaScript Detections script before </body>. The CSP below blocks
+# it, as it should: its hash changes with every response, so the only way to allow it would be
+# 'unsafe-inline' or a per-response nonce. Cloudflare skips that injection for a no-transform
+# response (developers.cloudflare.com/cache/concepts/cache-control). Bot Fight Mode keeps its
+# other checks, and on a Free plan the JavaScript check's result cannot be acted on anyway.
+# The cost is that the shell, a few KB, is sent uncompressed.
+#
+# Only the shell needs it: routing is by hash, so every navigation loads `/`, and so does the
+# service worker's offline copy. A mistyped path still gets the injected script, and fails only
+# that script.
 /index.html
-  Cache-Control: no-cache
+  Cache-Control: no-cache, no-transform
 
 /
-  Cache-Control: no-cache
+  Cache-Control: no-cache, no-transform
 
 # The one that cannot be recovered from. A cached service worker cannot be replaced by a newer
 # one, so a long max-age here is not "stale until it expires" — it is stale until the user

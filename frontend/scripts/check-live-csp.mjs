@@ -20,15 +20,19 @@
  * The request carries nothing about whoever runs it: no cookie, no credential, and a generic
  * User-Agent.
  *
- * Exit status: 0 when every header matches, 1 on any difference or when the page could not be
- * read.
+ * It also reads the page itself. The built shell has no inline script, so one in the served
+ * page means something edited it on the way out, which the policy then blocks on every visit.
+ * Cloudflare's bot detection does that to a shell served without `Cache-Control: no-transform`.
+ *
+ * Exit status: 0 when every header matches and the page carries no inline script, 1 on any
+ * difference, on an inline script, or when the page could not be read.
  */
 
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseHeaders } from './lib/headers-file.mjs'
-import { compareHeaders, formatFindings } from './lib/live-headers.mjs'
+import { compareHeaders, formatFindings, inlineScripts } from './lib/live-headers.mjs'
 
 /** The production application (PRODUCT.md, "Web addresses"). */
 const PRODUCTION = 'https://app.matter-manager.io/'
@@ -76,15 +80,35 @@ if (!response.ok) {
 }
 
 const findings = compareHeaders(rule.headers, response.headers)
+
 if (findings.length === 0) {
   const names = [...rule.headers.keys()].join(', ')
   console.log(`live headers: ok (${names} as in public/_headers for ${ALL_PATHS})`)
-  process.exit(0)
+} else {
+  console.error(
+    `\n${response.url} does not serve what public/_headers sets for ${ALL_PATHS}.` +
+      '\n"-" is in _headers and not served; "+" is served and not in _headers.\n',
+  )
+  for (const line of formatFindings(findings)) console.error(line)
 }
 
-console.error(
-  `\n${response.url} does not serve what public/_headers sets for ${ALL_PATHS}.` +
-    '\n"-" is in _headers and not served; "+" is served and not in _headers.\n',
-)
-for (const line of formatFindings(findings)) console.error(line)
-process.exit(1)
+// Read after the header findings are printed, so a body that fails to arrive cannot lose them.
+let injected
+try {
+  injected = inlineScripts(await response.text())
+} catch (error) {
+  console.error(`\nCould not read the page body: ${error instanceof Error ? error.message : error}`)
+  process.exit(1)
+}
+
+if (injected.length === 0) {
+  console.log('live shell: ok (no inline script)')
+} else {
+  console.error(
+    `\n${response.url} serves ${injected.length} inline script(s) the build does not contain,` +
+      " and script-src blocks them. Is the shell's Cache-Control missing no-transform?",
+  )
+  for (const body of injected) console.error(`  <script>${body.slice(0, 120)}…`)
+}
+
+process.exit(findings.length === 0 && injected.length === 0 ? 0 : 1)
