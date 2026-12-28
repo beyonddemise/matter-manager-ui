@@ -18,8 +18,15 @@ own (#534). If both endpoints sit in one sandbox, every test purchase reaches bo
   `STRIPE_SECRET_KEY`. The API answers an event signed in the other mode with 204, logs an error
   and ignores it (#197).
 - Under **Workbench → Webhooks**, look for an endpoint with the same URL that is left over from
-  earlier. Delete it or reuse it. `scripts/stripe-golive-check.sh` (backend) expects exactly one
-  enabled endpoint per URL.
+  earlier. `scripts/stripe-golive-check.sh` (backend) expects exactly one enabled endpoint per
+  URL, so never leave two.
+  - **To reuse it:** don't create another one. Open it, check its API version and events against
+    steps 3 and 4 below and edit them where they differ, then continue at
+    [Hand the signing secret to the API](#hand-the-signing-secret-to-the-api). If a running API
+    already uses it and only the version differs, follow
+    [When the backend pins a new Stripe API version](#when-the-backend-pins-a-new-stripe-api-version)
+    instead.
+  - **Otherwise:** delete it, then create a new one as below.
 
 ## Create the endpoint
 
