@@ -256,9 +256,9 @@ paths:
       operationId: putPlans
       summary: Publish the plan matrix
       description: >
-        Replaces the whole `plans` document (#240), for the admin console's plans
-        editor: what `GET /plans/document` reads, edited. The body is the whole
-        matrix: a body without `i18n` removes the translations.
+        Replaces the whole `plans` document (#240), for the admin console's
+        plans editor: what `GET /plans/document` reads, edited. The body is the
+        whole matrix: a body without `i18n` removes the translations.
 
 
         **Validated** before anything is read or written; a refusal lists every
@@ -356,13 +356,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/PlansChanged'
         '428':
-          description: A matrix is stored and the request sent no `If-Match`; nothing was written.
+          description: >-
+            A matrix is stored and the request sent no `If-Match`; nothing was
+            written.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/RevisionRequired'
         '500':
-          description: CouchDB failed; nothing was written, and the matrix in use is unchanged.
+          description: >-
+            CouchDB failed; nothing was written, and the matrix in use is
+            unchanged.
           content:
             application/problem+json:
               schema:
@@ -500,7 +504,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/NotAnOperator'
         '404':
-          description: No matrix has been published; the first `PUT /plans` sends no `If-Match`.
+          description: >-
+            No matrix has been published; the first `PUT /plans` sends no
+            `If-Match`.
           content:
             application/problem+json:
               schema:
@@ -520,7 +526,9 @@ paths:
         **Only the `customerservice` role.**
       responses:
         '200':
-          description: The publishes, oldest first; empty when the matrix was never published through the API.
+          description: >-
+            The publishes, oldest first; empty when the matrix was never
+            published through the API.
           headers:
             Cache-Control:
               required: true
@@ -6468,9 +6476,8 @@ components:
         copies, because `not-an-operator` is answered by several operations -
         `PATCH /profile`, `PUT /customer`, `GET /customer`, the catalogue
         refresh operations, `POST /plans/refresh`, the plans editor's operations
-        and `/admin/users/diverged*`,
-        by the same role check - and two copies of a `const` are two things that
-        can come to disagree.
+        and `/admin/users/diverged*`, by the same role check - and two copies of
+        a `const` are two things that can come to disagree.
 
         Spelled out rather than composed from `Problem` with an `allOf`: the
         contract checker (`backend/test/support/contract.ts`) supports neither
@@ -6573,7 +6580,9 @@ components:
             `memberLimit`, `price` (#214). Absent on display-only rows.
         active:
           type: boolean
-          description: Whether `GET /plans` lists the row. An inactive limit row is still enforced.
+          description: >-
+            Whether `GET /plans` lists the row. An inactive limit row is still
+            enforced.
         free:
           $ref: '#/components/schemas/PlansCell'
         home:
@@ -6667,7 +6676,9 @@ components:
     PlansInvalid:
       type: object
       additionalProperties: false
-      description: The plan matrix was refused by `PUT /plans` (#240); `errors` names every invalid field.
+      description: >-
+        The plan matrix was refused by `PUT /plans` (#240); `errors` names every
+        invalid field.
       required:
         - title
         - status
