@@ -75,3 +75,17 @@
 - name: 'security'
   color: 'B60205'
   description: Touches the authorization model, secrets, or payload handling
+
+# --- support: reports from customers (see SUPPORT.md) ---
+- name: 'support'
+  color: 'D4C5F9'
+  description: Came from a customer through a support form
+- name: 'needs-triage'
+  color: 'EDEDED'
+  description: Not yet read and sorted by a maintainer
+- name: 'needs-info'
+  color: 'FBCA04'
+  description: Waiting on the reporter; closed after two weeks without a reply
+- name: 'plan:pro'
+  color: '0E8A16'
+  description: Reported by a Pro customer (for sorting, not a faster promise)

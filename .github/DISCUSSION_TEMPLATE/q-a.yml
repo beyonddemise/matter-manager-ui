@@ -1,0 +1,51 @@
+# Form for the Q&A discussion category (slug q-a). The file name must match the slug.
+labels: ['support']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!CAUTION]
+        > **This page is public.** Never post a QR code, the text starting with `MT:`, a
+        > pairing code, a photo of a device label, or an address. Crop or blur screenshots.
+
+        If something is broken rather than unclear, [report a problem](https://github.com/beyonddemise/matter-manager-ui/issues/new?template=01-problem.yml) instead. You are welcome to write in German.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      placeholder: How do I print labels for just one room?
+    validations:
+      required: true
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+
+  - type: dropdown
+    id: device
+    attributes:
+      label: What are you using?
+      options:
+        - Phone
+        - Tablet
+        - Computer
+
+  - type: dropdown
+    id: plan
+    attributes:
+      label: Your plan
+      options:
+        - Free
+        - Home
+        - Pro
+        - Not sure
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: My question contains no QR code, `MT:` text, pairing code or address
+          required: true

@@ -1,8 +1,14 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Security vulnerability
-    url: https://github.com/beyonddemise/matter-manager/security/advisories/new
+  - name: Question or how-to
+    url: https://github.com/beyonddemise/matter-manager-ui/discussions/categories/q-a
+    about: Ask how something works. Answers stay findable for the next person.
+  - name: Idea or feature request
+    url: https://github.com/beyonddemise/matter-manager-ui/discussions/categories/ideas
+    about: Tell us about a problem you would like Matter Manager to solve.
+  - name: Billing, account or privacy request (private)
+    url: https://github.com/beyonddemise/matter-manager-ui/blob/main/SUPPORT.md#private-requests
+    about: Invoices, refunds, deleting your account or your data. Never post these publicly.
+  - name: Security vulnerability (private)
+    url: https://github.com/beyonddemise/matter-manager-ui/security/advisories/new
     about: Report privately. Never open a public issue for a vulnerability.
-  - name: Question or idea
-    url: https://github.com/beyonddemise/matter-manager/discussions
-    about: For anything that is not yet a defined piece of work.

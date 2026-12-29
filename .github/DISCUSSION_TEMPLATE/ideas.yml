@@ -1,0 +1,53 @@
+# Form for the Ideas discussion category (slug ideas). It asks for the problem rather than a
+# feature, so an accepted idea can become a user story (11-story.yml) without a second round.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us what gets in your way, before what you would build. Upvote ideas you share
+        rather than opening a new one. You are welcome to write in German.
+
+        > [!CAUTION]
+        > **This page is public.** Never post a QR code, `MT:` text, pairing code or address.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem do you run into?
+      placeholder: When I hand a house over, the owner cannot tell which devices I replaced since the first visit.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who are you?
+      options:
+        - Homeowner
+        - Installer
+        - Both
+    validations:
+      required: true
+
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you handle it today?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: how-often
+    attributes:
+      label: How often does it come up?
+      options:
+        - Every time I use Matter Manager
+        - Every week or so
+        - A few times a year
+        - It happened once
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: Optional. Your idea of a solution, if you have one.
