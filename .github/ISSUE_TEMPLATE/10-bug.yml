@@ -1,4 +1,4 @@
-name: Bug report
+name: Bug (maintainers)
 description: Something behaves differently from how it should
 title: '[bug] '
 labels: ['type:bug']

@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report privately through
-[GitHub Security Advisories](https://github.com/beyonddemise/matter-manager/security/advisories/new).
+[GitHub Security Advisories](https://github.com/beyonddemise/matter-manager-ui/security/advisories/new).
 Please do not open a public issue for a vulnerability.
 
 Expect an acknowledgement within 72 hours.

@@ -1,4 +1,4 @@
-name: Chore
+name: Chore (maintainers)
 description: Tooling, infrastructure, refactoring, dependencies or documentation
 title: '[chore] '
 labels: ['type:chore']

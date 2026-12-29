@@ -1,0 +1,103 @@
+# Customer-facing data-loss report. The warning comes first because the usual home remedies
+# (reinstall, clear site data, sign out) delete IndexedDB, and a project kept only on this
+# device exists nowhere else.
+name: Devices or projects missing
+description: Devices, rooms or whole projects have disappeared or reverted. Read the warning first
+labels: ['support', 'needs-triage', 'area:sync']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!WARNING]
+        > **Change nothing on the affected device until we reply.** Do not uninstall the
+        > app, clear browser data or history, or sign out. A project kept only on this
+        > device is stored in the browser and exists nowhere else, so those steps can
+        > delete it for good.
+
+        > [!CAUTION]
+        > **This page is public.** Never post a QR code, the text starting with `MT:`, a
+        > pairing code, a photo of a device label, or an address. Crop or blur screenshots.
+
+        You are welcome to write in German.
+
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is missing or wrong?
+      placeholder: The project "Our house" shows 3 devices. Yesterday it had 12.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: project-kind
+    attributes:
+      label: What kind of project is it?
+      description: Projects shared with you or synchronised are also kept on our server.
+      options:
+        - Only on this device
+        - Synchronised
+        - Shared with me by someone else
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: last-seen
+    attributes:
+      label: When did you last see it as it should be?
+      placeholder: Yesterday evening, on my phone
+    validations:
+      required: true
+
+  - type: dropdown
+    id: changes
+    attributes:
+      label: What changed since then?
+      description: Choose all that apply.
+      multiple: true
+      options:
+        - I signed out or in
+        - New phone, computer or browser
+        - The browser or system updated
+        - I changed my plan
+        - The project was transferred to someone else, or to me
+        - The project was shared or unshared
+        - Someone else edited the project
+        - Nothing I know of
+    validations:
+      required: true
+
+  - type: textarea
+    id: other-devices
+    attributes:
+      label: Your devices
+      description: Every phone, tablet and computer you use Matter Manager on, with its browser. Does the data still show on any of them?
+      placeholder: |
+        iPhone, Safari, installed as app: devices missing
+        Laptop, Chrome: still shows all 12
+    validations:
+      required: true
+
+  - type: dropdown
+    id: plan
+    attributes:
+      label: Your plan
+      options:
+        - Free
+        - Home
+        - Pro
+        - Not sure
+
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Leave empty if you cannot find it.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: My report contains no QR code, `MT:` text, pairing code or address
+          required: true

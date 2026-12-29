@@ -1,4 +1,4 @@
-name: User story
+name: User story (maintainers)
 description: A vertical slice of user-visible value, developed test-first
 title: '[story] '
 labels: ['type:story']

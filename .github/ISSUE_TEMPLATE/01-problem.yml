@@ -1,0 +1,116 @@
+# Customer-facing problem report. Field ids are a public interface: the app may prefill them
+# through query parameters (issues/new?template=01-problem.yml&browser=…), so rename with care.
+name: Report a problem
+description: Matter Manager does something wrong, shows an error, or stops working
+labels: ['support', 'needs-triage']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!CAUTION]
+        > **This page is public.** Never post a QR code, the text starting with `MT:`, a
+        > pairing code, a photo of a device label, or an address. Anyone who has a device's
+        > code can take it over after a reset. Crop or blur screenshots. We will never ask
+        > you for a code.
+
+        You are welcome to write in German.
+
+  - type: textarea
+    id: doing
+    attributes:
+      label: What were you trying to do?
+      placeholder: Add a new light to the "Kitchen" room by scanning its code.
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened instead?
+      description: If there was an error message, copy its exact words.
+      placeholder: The camera opened, but after scanning nothing happened and the form stayed empty.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Can you make it happen again?
+      description: If so, list the steps. If it happened only once, say so.
+      placeholder: |
+        1. Open the project "Our house"
+        2. Tap "Add device"
+        3. …
+
+  - type: dropdown
+    id: device
+    attributes:
+      label: What were you using?
+      options:
+        - Phone
+        - Tablet
+        - Computer
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and system
+      placeholder: Safari on iOS 18, or Chrome on Windows 11
+    validations:
+      required: true
+
+  - type: dropdown
+    id: installed
+    attributes:
+      label: How do you open Matter Manager?
+      options:
+        - Installed as an app (icon on the home screen or desktop)
+        - In a browser tab
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Was the device online?
+      options:
+        - Online
+        - Offline (no signal, flight mode)
+        - It went online or offline while this happened
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: plan
+    attributes:
+      label: Your plan
+      options:
+        - Free
+        - Home
+        - Pro
+        - Not sure
+
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Leave empty if you cannot find it.
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag images here. Crop out every QR code, pairing code, name and address first.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: My report contains no QR code, `MT:` text, pairing code or address
+          required: true
+        - label: I looked through the [open issues](https://github.com/beyonddemise/matter-manager-ui/issues) for the same problem
