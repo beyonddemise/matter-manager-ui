@@ -906,7 +906,28 @@ paths:
           application/json:
             schema:
               type: object
-              description: The WebAuthn authentication response (Level 3 JSON)
+              description: >-
+                The WebAuthn authentication response (Level 3 JSON), plus the
+                optional `audience` marker, which is removed before the
+                assertion is verified
+              x-note: >-
+                additionalProperties is spelled out: the WebAuthn fields are not
+                listed here, and the contract gate reads an unset keyword as
+                closed.
+              additionalProperties: true
+              properties:
+                audience:
+                  type:
+                    - string
+                    - 'null'
+                  enum:
+                    - admin
+                    - null
+                  description: >-
+                    Optional. `admin` marks a sign-in for the admin console:
+                    unless the account is an operator it is refused with 403
+                    before anything is issued. Absent or null, the sign-in is an
+                    ordinary one. Any other value is a 400.
       responses:
         '200':
           description: >-
@@ -928,8 +949,28 @@ paths:
                     description: Seconds until expiry
                   refreshToken:
                     type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >
+            Only when `audience` is `admin` (#239): the code or passkey was
+            right, but the account does not hold the `customerservice` role.
+            Nothing is issued or created; the challenge is consumed all the
+            same.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/NotAnOperator'
+        '500':
+          description: >
+            Only when `audience` is `admin`: the account's role could not be
+            read. Nothing is issued.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /auth/sign-in-methods:
     get:
       operationId: getSignInMethods
@@ -1096,12 +1137,15 @@ paths:
       summary: Issue an access token, and a refresh token
       description: >
         Returns a five-minute ES256 (EC P-256) access token whose `sub` is the
-        CouchDB username
+        CouchDB username.
 
-        and whose `_couchdb.roles` carry the plan, read from the user record on
-        every call, so a
+        It carries identity only, no `_couchdb.roles`: what a person may do in a
+        project database
 
-        plan change reaches CouchDB within five minutes. PouchDB sends it as a
+        is that database's `_security`, which the service rewrites the moment a
+        membership or plan
+
+        changes. PouchDB sends it as a
 
         bearer token on replication requests; CouchDB validates it with the
         public key without
@@ -1324,6 +1368,24 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >
+            Only when `audience` is `admin` (#239): the code or passkey was
+            right, but the account does not hold the `customerservice` role.
+            Nothing is issued or created; the challenge is consumed all the
+            same.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/NotAnOperator'
+        '500':
+          description: >
+            Only when `audience` is `admin`: the account's role could not be
+            read. Nothing is issued.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /profile:
     get:
       operationId: getProfile
@@ -2487,6 +2549,38 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /admin/deployment:
+    get:
+      operationId: getDeployment
+      tags:
+        - admin
+      summary: The deployment's name, and where operators browse its CouchDB
+      description: >
+        Tells the admin console about the deployment it is talking to (#243):
+        its name (the footer label), whether it declares itself production, and
+        couch-companion's address with the server id, database and plans
+        document id, so the console can link a plan matrix or a user record
+        without hardcoding any of them. Every field is configuration; the
+        handler reads nothing from CouchDB, though the operator check before it
+        does. Never carries the CouchDB URL the backend uses nor any credential.
+        The same gate as `GET /customer/meta`.
+      responses:
+        '200':
+          description: The deployment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >-
+            The caller does not hold the `customerservice` role; the same
+            refusal as `GET /customer/meta`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/NotAnOperator'
   /admin/users/diverged:
     get:
       operationId: listDivergedUsers
@@ -4566,6 +4660,18 @@ components:
           type: string
           pattern: ^[0-9]{6}$
           description: The six digits from the email, leading zeros kept.
+        audience:
+          type:
+            - string
+            - 'null'
+          enum:
+            - admin
+            - null
+          description: >-
+            Optional. `admin` marks a sign-in for the admin console: unless the
+            account is an operator it is refused with 403 before anything is
+            issued. Absent or null, the sign-in is an ordinary one. Any other
+            value is a 400.
     CatalogLookupRequest:
       type: object
       required:
@@ -5875,13 +5981,21 @@ components:
     Customer:
       type: object
       x-note: >-
-        `email` and `plan` are the two facts every record has: records are keyed
-        by address, and a record without a stored plan reads (and since the
-        by_plan view, lists) as `free`.
+        `id`, `email` and `plan` are the facts every record has: each is a
+        stored document, records are keyed by address, and a record without a
+        stored plan reads (and since the by_plan view, lists) as `free`.
       required:
+        - id
         - email
         - plan
       properties:
+        id:
+          type: string
+          description: >-
+            The user record's document id in `matter_manager` (#241), e.g.
+            `user:Zm9vQGV4YW1wbGUuY29t`, as stored. Link to the record by it as
+            is; never re-derive it from `email`, since a record may be keyed
+            otherwise.
         email:
           type: string
           format: email
@@ -5993,6 +6107,61 @@ components:
                 Whether the configured `STRIPE_SECRET_KEY` is a live-mode key
                 (`sk_live_`, `rk_live_`); false for a test-mode or sandbox key;
                 null without a key or when its mode cannot be told.
+    Deployment:
+      type: object
+      description: The answer of `GET /admin/deployment` (#243).
+      required:
+        - name
+        - production
+        - couch
+      properties:
+        name:
+          type: string
+          description: >-
+            The deployment's name (`APP_DEPLOYMENT_NAME`), such as `staging` or
+            `production`; `development` when unset or blank.
+        production:
+          type: boolean
+          description: >-
+            Whether the deployment declares itself production (`APP_PRODUCTION`,
+            #197).
+        couch:
+          description: >-
+            Where operators browse this deployment's CouchDB with
+            couch-companion; null (never absent) when `COUCHDB_COMPANION_URL` is
+            unset.
+          oneOf:
+            - $ref: '#/components/schemas/DeploymentCouch'
+            - type: 'null'
+    DeploymentCouch:
+      type: object
+      description: >-
+        `Deployment.couch` (#243): enough for the admin console to link a plan
+        matrix or a user record in couch-companion.
+      required:
+        - companionUrl
+        - serverId
+        - database
+        - plansDocument
+      properties:
+        companionUrl:
+          type: string
+          format: uri
+          description: >-
+            couch-companion's public address (`COUCHDB_COMPANION_URL`): an
+            absolute http(s) URL without fragment, to which the console appends
+            `#/databases/...`.
+        serverId:
+          type: string
+          description: >-
+            couch-companion's id for this CouchDB server
+            (`COUCHDB_COMPANION_SERVER_ID`); `local` when unset.
+        database:
+          type: string
+          description: The database holding the plan matrix and the user records.
+        plansDocument:
+          type: string
+          description: The plan matrix's document id in `database`.
     HistoryEntry:
       type: object
       description: >
@@ -6476,8 +6645,10 @@ components:
         copies, because `not-an-operator` is answered by several operations -
         `PATCH /profile`, `PUT /customer`, `GET /customer`, the catalogue
         refresh operations, `POST /plans/refresh`, the plans editor's operations
-        and `/admin/users/diverged*`, by the same role check - and two copies of
-        a `const` are two things that can come to disagree.
+        `/admin/users/diverged*` and `GET /admin/deployment`, by the same role
+        check, and the two sign-ins (`POST /auth/email/{challenge}`, `POST
+        /auth/passkey`) when they carry `audience: admin` - and two copies of a
+        `const` are two things that can come to disagree.
 
         Spelled out rather than composed from `Problem` with an `allOf`: the
         contract checker (`backend/test/support/contract.ts`) supports neither
@@ -6498,8 +6669,8 @@ components:
         An operator operation was refused (setting a plan, listing accounts,
         refreshing the
 
-        catalogue, reconciling diverged records): the caller does not hold the
-        `customerservice`
+        catalogue, reconciling diverged records, reading the deployment, an
+        admin-console sign-in): the caller does not hold the `customerservice`
 
         role. `title` names what was
 
