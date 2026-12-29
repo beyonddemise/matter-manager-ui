@@ -1694,3 +1694,24 @@ to any generated or structured file.
   "the latest request wins" is acceptable, and prefer a server version when the data carries
   one. Independent changes, such as two increments, are never dropped; apply each in turn. Never queue a step that has no timeout. Write the "the first one never
   answers" test along with the ordering test.
+
+## L56: before changing a CSP over a blocked script, find out who wrote the script
+
+- 2026-12-29, #544: production logged "Executing inline script violates … script-src 'self'"
+  on every visit. The built `index.html` has no inline script. Cloudflare had injected it at the
+  edge: Bot Fight Mode on the zone forces JavaScript Detections, which inserts a loader for
+  `/cdn-cgi/challenge-platform/…/jsd/main.js` before `</body>`. The hash in the error changed on
+  every load because the script carries the Ray ID. The app itself worked. The website had
+  already fixed the same thing (matter-manager-web #38), and nobody looked there first.
+- **Rule:** when the CSP blocks a script, before touching the policy:
+  1. Diff the served page (`curl -s <url>`) against the built `dist/index.html`. A script that
+     is only in the served copy came from the edge, not the code.
+  2. If the hash in the error changes between two loads, the script is generated per response.
+     No hash can allow it; the only policy-side answer is a per-response nonce.
+  3. Check the zone (`GET /zones/{id}/bot_management`: `fight_mode`, `enable_js`) and the sibling
+     repos on the same zone for a fix already made.
+  4. Prefer stopping the edit (`Cache-Control: no-transform` on HTML) to loosening the policy.
+     Never add `'unsafe-inline'` to `script-src` (ADR 0023).
+- `npm run check:live-csp` now fails on any inline script in the served shell, so this
+  regression shows up after a deploy. Its matcher repeated L49: four review rounds each found a
+  shape the type check misread, until the check stopped classifying types at all.
